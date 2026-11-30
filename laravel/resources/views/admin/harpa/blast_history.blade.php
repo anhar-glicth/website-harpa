@@ -48,15 +48,15 @@
                 </div>
         <!-- Flash Messages -->
         @if(session('success'))
-            <div role="status" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold flex items-center gap-3 shadow-sm">
-                <i class="fa-solid fa-circle-check text-emerald-700 text-base" aria-hidden="true"></i>
-                <span>{{ session('success') }}</span>
+            <div role="status" class="p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-emerald-600 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
+                <i class="fa-solid fa-circle-check text-emerald-600 text-sm shrink-0" aria-hidden="true"></i>
+                <span class="font-semibold">{{ session('success') }}</span>
             </div>
         @endif
         @if(session('error'))
-            <div role="alert" class="p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-3 shadow-sm">
-                <i class="fa-solid fa-circle-xmark text-rose-700 text-base" aria-hidden="true"></i>
-                <span>{{ session('error') }}</span>
+            <div role="alert" class="p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-rose-600 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
+                <i class="fa-solid fa-circle-xmark text-rose-600 text-sm shrink-0" aria-hidden="true"></i>
+                <span class="font-semibold">{{ session('error') }}</span>
             </div>
         @endif
 

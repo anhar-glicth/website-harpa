@@ -36,27 +36,27 @@
                 </div>
         <!-- Flash Messages -->
         @if(session('success'))
-            <div role="status" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold flex items-center gap-3 shadow-sm">
-                <i class="fa-solid fa-circle-check text-emerald-700 text-base" aria-hidden="true"></i>
-                <span>{{ session('success') }}</span>
+            <div role="status" class="p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-emerald-600 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
+                <i class="fa-solid fa-circle-check text-emerald-600 text-sm shrink-0" aria-hidden="true"></i>
+                <span class="font-semibold">{{ session('success') }}</span>
             </div>
         @endif
         @if(session('error'))
-            <div role="alert" class="p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-3 shadow-sm">
-                <i class="fa-solid fa-circle-exclamation text-rose-700 text-base" aria-hidden="true"></i>
-                <span>{{ session('error') }}</span>
+            <div role="alert" class="p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-rose-600 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
+                <i class="fa-solid fa-circle-exclamation text-rose-600 text-sm shrink-0" aria-hidden="true"></i>
+                <span class="font-semibold">{{ session('error') }}</span>
             </div>
         @endif
         @if(session('info'))
-            <div role="status" class="p-4 rounded-2xl bg-sky-50 border border-sky-300 text-sky-900 text-xs font-bold flex items-center gap-3 shadow-sm">
-                <i class="fa-solid fa-circle-info text-sky-700 text-base" aria-hidden="true"></i>
-                <span>{{ session('info') }}</span>
+            <div role="status" class="p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-[#063f5c] text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
+                <i class="fa-solid fa-circle-info text-[#063f5c] text-sm shrink-0" aria-hidden="true"></i>
+                <span class="font-semibold">{{ session('info') }}</span>
             </div>
         @endif
         @if(session('warning'))
-            <div role="alert" class="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-3 shadow-sm">
-                <i class="fa-solid fa-triangle-exclamation text-amber-700 text-base" aria-hidden="true"></i>
-                <span>{{ session('warning') }}</span>
+            <div role="alert" class="p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-amber-500 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
+                <i class="fa-solid fa-triangle-exclamation text-amber-600 text-sm shrink-0" aria-hidden="true"></i>
+                <span class="font-semibold">{{ session('warning') }}</span>
             </div>
         @endif
 
@@ -185,7 +185,7 @@
                                     </select>
                                 </div>
                                 <div>
-                                    <button type="submit" class="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black uppercase tracking-wider shadow-sm transition-colors">
+                                    <button type="submit" class="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-[#063f5c] hover:bg-[#04324a] text-white text-xs font-black uppercase tracking-wider shadow-sm transition-colors">
                                         Simpan Alias
                                     </button>
                                 </div>
@@ -200,9 +200,11 @@
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
                     <div>
                         <div class="flex items-center gap-2">
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            <span class="inline-flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                                <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
                                 Antrean Kosong
                             </span>
+                            <span class="text-slate-300 text-xs" aria-hidden="true">&bull;</span>
                             <span class="text-xs text-slate-500 font-medium">Seluruh data batch terakhir telah lolos verifikasi</span>
                         </div>
                         <h2 class="text-sm font-montserrat font-bold text-slate-800 mt-1">Papan Kerja Bersih</h2>
@@ -265,7 +267,8 @@
                                                 Rp {{ number_format($rt->total, 0, ',', '.') }}
                                             </td>
                                             <td class="py-2.5 px-3 text-center">
-                                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 border border-emerald-200 text-emerald-800">
+                                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0"></span>
                                                     Valid
                                                 </span>
                                             </td>
@@ -273,8 +276,8 @@
                                                 <form action="{{ route('admin.harpa.transaction.delete', $rt->donasi_id) }}" method="POST" class="inline" onsubmit="return confirm('Hapus transaksi {{ $rt->donasi_id }} (Rp {{ number_format($rt->total, 0, ',', '.') }})?')">
                                                     @csrf
                                                     @method('DELETE')
-                                                    <button type="submit" class="text-rose-600 hover:text-rose-800 font-semibold text-xs px-2 py-1 rounded hover:bg-rose-50 transition-colors" title="Hapus transaksi ini">
-                                                        <i class="fa-solid fa-trash-can mr-1"></i> Hapus
+                                                    <button type="submit" class="text-slate-500 hover:text-rose-700 font-medium text-xs px-2 py-1 rounded hover:bg-slate-100 transition-colors" title="Hapus transaksi ini">
+                                                        <i class="fa-solid fa-trash-can mr-1 text-slate-400"></i> Hapus
                                                     </button>
                                                 </form>
                                             </td>
@@ -323,7 +326,7 @@
                             </div>
                         </div>
                         <div class="flex justify-end pt-1">
-                            <button type="submit" class="min-h-[38px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors">
+                            <button type="submit" class="min-h-[38px] px-4 py-2 rounded-xl bg-[#063f5c] hover:bg-[#04324a] text-white text-xs font-semibold transition-colors">
                                 <i class="fa-solid fa-plus mr-1"></i> Simpan Alias Campaign
                             </button>
                         </div>

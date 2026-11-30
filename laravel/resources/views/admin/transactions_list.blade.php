@@ -63,20 +63,20 @@
 
             {{-- Flash Messages --}}
             @if(session('success'))
-                <div role="status" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-center gap-3">
-                    <i class="fa-solid fa-circle-check text-emerald-700"></i>
-                    {{ session('success') }}
+                <div role="status" class="bg-white border border-slate-200 border-l-4 border-l-emerald-600 text-slate-800 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-3 shadow-xs">
+                    <i class="fa-solid fa-circle-check text-emerald-600 text-sm shrink-0"></i>
+                    <span class="font-semibold">{{ session('success') }}</span>
                 </div>
             @endif
             @if(session('error'))
-                <div role="alert" class="bg-rose-50 border border-rose-200 text-rose-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-center gap-3">
-                    <i class="fa-solid fa-circle-exclamation text-rose-700"></i>
-                    {{ session('error') }}
+                <div role="alert" class="bg-white border border-slate-200 border-l-4 border-l-rose-600 text-slate-800 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-3 shadow-xs">
+                    <i class="fa-solid fa-circle-exclamation text-rose-600 text-sm shrink-0"></i>
+                    <span class="font-semibold">{{ session('error') }}</span>
                 </div>
             @endif
             @if($errors->any())
-                <div role="alert" class="bg-rose-50 border border-rose-200 text-rose-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-start gap-3">
-                    <i class="fa-solid fa-circle-exclamation text-rose-700 mt-0.5"></i>
+                <div role="alert" class="bg-white border border-slate-200 border-l-4 border-l-rose-600 text-slate-800 px-4 py-3 rounded-xl text-xs font-medium flex items-start gap-3 shadow-xs">
+                    <i class="fa-solid fa-circle-exclamation text-rose-600 text-sm mt-0.5 shrink-0"></i>
                     <ul class="list-disc list-inside space-y-1">
                         @foreach($errors->all() as $error)
                             <li>{{ $error }}</li>
