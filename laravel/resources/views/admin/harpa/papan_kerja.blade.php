@@ -240,6 +240,7 @@
                                         <th class="py-2.5 px-3">Campaign</th>
                                         <th class="py-2.5 px-3 text-right">Nominal</th>
                                         <th class="py-2.5 px-3 text-center">Status</th>
+                                        <th class="py-2.5 px-3 text-right">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-slate-100 bg-white">
@@ -261,6 +262,15 @@
                                                 <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 border border-emerald-200 text-emerald-800">
                                                     Valid
                                                 </span>
+                                            </td>
+                                            <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                                                <form action="{{ route('admin.harpa.transaction.delete', $rt->donasi_id) }}" method="POST" class="inline" onsubmit="return confirm('Hapus transaksi {{ $rt->donasi_id }} (Rp {{ number_format($rt->total, 0, ',', '.') }})?')">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="text-rose-600 hover:text-rose-800 font-semibold text-xs px-2 py-1 rounded hover:bg-rose-50 transition-colors" title="Hapus transaksi ini">
+                                                        <i class="fa-solid fa-trash-can mr-1"></i> Hapus
+                                                    </button>
+                                                </form>
                                             </td>
                                         </tr>
                                     @endforeach

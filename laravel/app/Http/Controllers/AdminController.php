@@ -3631,6 +3631,13 @@ class AdminController extends Controller
         }
 
         $donation = Donation::findOrFail($id);
+        $txId = $donation->transaction_id;
+
+        // Sinkronkan penghapusan ke tabel transaksi_donasi (Sistem Data Harpa) jika ada
+        if (!empty($txId)) {
+            \App\Models\Harpa\TransaksiDonasi::where('donasi_id', $txId)->delete();
+        }
+
         $donation->delete();
 
         return redirect()->back()->with('success', 'Data Transaksi berhasil dihapus.');

@@ -164,6 +164,26 @@ class HarpaDataController extends Controller
     }
 
     /**
+     * Hapus transaksi donasi dari Sistem Data Harpa dan sinkronkan ke tabel donations.
+     */
+    public function deleteTransaction(Request $request, string $donasiId)
+    {
+        if (!Auth::user()->isAdmin() && !Auth::user()->isFinance()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin atau Staff Keuangan yang berhak menghapus transaksi.');
+        }
+
+        $trx = TransaksiDonasi::where('donasi_id', $donasiId)->first();
+        if ($trx) {
+            $trx->delete();
+        }
+
+        // Hapus juga dari tabel donations web jika ada
+        Donation::where('transaction_id', $donasiId)->delete();
+
+        return redirect()->back()->with('success', "Transaksi {$donasiId} berhasil dihapus dari database.");
+    }
+
+    /**
      * Halaman Upload & Impor Data Donasi (Alur A: FH, IM, WA) + Input Manual.
      */
     public function importDonationsForm(Request $request)

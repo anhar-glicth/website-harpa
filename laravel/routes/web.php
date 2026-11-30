@@ -218,6 +218,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::get('/import-donasi', [HarpaDataController::class, 'importDonationsForm'])->name('import_donasi');
         Route::post('/import-donasi', [HarpaDataController::class, 'importDonationsSubmit'])->name('import_donasi.submit');
         Route::post('/import-donasi/manual', [HarpaDataController::class, 'storeManualDonation'])->name('import_donasi.manual');
+        Route::delete('/transactions/{donasiId}/delete', [HarpaDataController::class, 'deleteTransaction'])->name('transaction.delete');
         Route::get('/blast', [HarpaDataController::class, 'blastHistory'])->name('blast_history');
         Route::post('/blast', [HarpaDataController::class, 'importBlastSubmit'])->name('blast.submit');
         Route::post('/blast/manual', [HarpaDataController::class, 'storeManualBlast'])->name('blast.manual');
