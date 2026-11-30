@@ -1299,41 +1299,62 @@ class HarpaDataController extends Controller
      */
     public function exportWorkbook(Request $request, string $workbook)
     {
-        $exporter = app(\App\Services\Harpa\HarpaSpreadsheetExportService::class);
-        $stamp = date('Ymd_His');
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(300);
 
-        switch (strtolower($workbook)) {
-            case 'induk':
-                $binary = $exporter->generateDbIndukWorkbook();
-                $filename = "HARPA_DB_INDUK_{$stamp}.xlsx";
-                break;
-
-            case 'blast':
-                $binary = $exporter->generateDbBlastWorkbook();
-                $filename = "HARPA_DB_BLAST_{$stamp}.xlsx";
-                break;
-
-            case 'analitik':
-                $year = $request->filled('year') ? (int) $request->query('year') : null;
-                $month = $request->filled('month') ? (int) $request->query('month') : null;
-                $binary = $exporter->generateAnalitikWorkbook(
-                    $year,
-                    $month,
-                    $request->query('start_date'),
-                    $request->query('end_date')
-                );
-                $filename = "HARPA_ANALITIK_{$stamp}.xlsx";
-                break;
-
-            default:
-                abort(404, 'Format workbook tidak ditemukan.');
+        if (!class_exists(\Shuchkin\SimpleXLSXGen::class)) {
+            if (file_exists(app_path('Support/SimpleXLSXGen.php'))) {
+                require_once app_path('Support/SimpleXLSXGen.php');
+            }
         }
 
-        return response($binary, 200, [
-            'Content-Type'        => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-            'Cache-Control'       => 'max-age=0',
-        ]);
+        try {
+            $exporter = app(\App\Services\Harpa\HarpaSpreadsheetExportService::class);
+            $stamp = date('Ymd_His');
+
+            switch (strtolower($workbook)) {
+                case 'induk':
+                    $binary = $exporter->generateDbIndukWorkbook();
+                    $filename = "HARPA_DB_INDUK_{$stamp}.xlsx";
+                    break;
+
+                case 'blast':
+                    $binary = $exporter->generateDbBlastWorkbook();
+                    $filename = "HARPA_DB_BLAST_{$stamp}.xlsx";
+                    break;
+
+                case 'analitik':
+                    $year = $request->filled('year') ? (int) $request->query('year') : null;
+                    $month = $request->filled('month') ? (int) $request->query('month') : null;
+                    $binary = $exporter->generateAnalitikWorkbook(
+                        $year,
+                        $month,
+                        $request->query('start_date'),
+                        $request->query('end_date')
+                    );
+                    $filename = "HARPA_ANALITIK_{$stamp}.xlsx";
+                    break;
+
+                default:
+                    abort(404, 'Format workbook tidak ditemukan.');
+            }
+
+            if (ob_get_length()) {
+                ob_end_clean();
+            }
+
+            return response($binary, 200, [
+                'Content-Type'        => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+                'Cache-Control'       => 'max-age=0',
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Harpa Workbook Export Error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return back()->with('error', 'Gagal membuat file export Excel: ' . $e->getMessage());
+        }
     }
 
     /**

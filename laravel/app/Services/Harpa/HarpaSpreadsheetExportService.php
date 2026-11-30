@@ -20,6 +20,14 @@ use App\Models\Program;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
+
+// Fallback jika package SimpleXLSXGen belum ter-install di vendor server
+if (!class_exists(\Shuchkin\SimpleXLSXGen::class)) {
+    if (file_exists(app_path('Support/SimpleXLSXGen.php'))) {
+        require_once app_path('Support/SimpleXLSXGen.php');
+    }
+}
+
 use Shuchkin\SimpleXLSXGen;
 
 class HarpaSpreadsheetExportService
@@ -50,6 +58,24 @@ class HarpaSpreadsheetExportService
             return '';
         }
         return "\0" . (string) $val;
+    }
+
+    /**
+     * Format tanggal/waktu yang aman terhadap null, string, dan Carbon instance.
+     */
+    protected function formatDate($val, string $format = 'Y-m-d'): string
+    {
+        if (empty($val)) {
+            return '';
+        }
+        if ($val instanceof \DateTimeInterface) {
+            return $val->format($format);
+        }
+        try {
+            return Carbon::parse($val)->format($format);
+        } catch (\Throwable) {
+            return (string) $val;
+        }
     }
 
     /**
@@ -170,7 +196,7 @@ class HarpaSpreadsheetExportService
                 $cp->group_id ? $this->txt('PRG' . str_pad((string) $cp->group_id, 3, '0', STR_PAD_LEFT)) : '',
                 $cp->title,
                 $cp->category ?: 'web',
-                $cp->created_at ? $cp->created_at->toDateString() : '',
+                $cp->created_at ? $this->formatDate($cp->created_at) : '',
                 '',
                 (float) $cp->target_amount,
                 $cp->status === 'approved' ? 1 : 0,
@@ -185,41 +211,45 @@ class HarpaSpreadsheetExportService
             'tgl_registrasi', 'sumber_informasi', 'channel_akuisisi', 'pic_prospek',
             'kantor_layanan', 'is_aktif', 'catatan',
         ])];
-        foreach (MasterDonatur::orderBy('donatur_id')->get() as $d) {
-            $donaturRows[] = [
-                $this->txt($d->donatur_id),
-                $this->txt($d->no_hp),
-                $d->nama_lengkap,
-                $d->nama_panggilan ?: '',
-                $d->panggilan ?: '',
-                $d->jenis_kelamin ?: '',
-                $d->email ?: '',
-                $d->kota ?: '',
-                $d->provinsi ?: '',
-                $d->profil_donatur ?: '',
-                $d->tgl_registrasi ? $d->tgl_registrasi->toDateString() : '',
-                $d->sumber_informasi ?: '',
-                $d->channel_akuisisi ?: '',
-                $d->pic_prospek ?: '',
-                $d->kantor_layanan ?: '',
-                $d->is_aktif ? 1 : 0,
-                $d->catatan ?: '',
-            ];
+        if (Schema::hasTable('master_donatur')) {
+            foreach (MasterDonatur::orderBy('donatur_id')->get() as $d) {
+                $donaturRows[] = [
+                    $this->txt($d->donatur_id),
+                    $this->txt($d->no_hp),
+                    $d->nama_lengkap,
+                    $d->nama_panggilan ?: '',
+                    $d->panggilan ?: '',
+                    $d->jenis_kelamin ?: '',
+                    $d->email ?: '',
+                    $d->kota ?: '',
+                    $d->provinsi ?: '',
+                    $d->profil_donatur ?: '',
+                    $this->formatDate($d->tgl_registrasi),
+                    $d->sumber_informasi ?: '',
+                    $d->channel_akuisisi ?: '',
+                    $d->pic_prospek ?: '',
+                    $d->kantor_layanan ?: '',
+                    $d->is_aktif ? 1 : 0,
+                    $d->catatan ?: '',
+                ];
+            }
         }
         $xlsx->addSheet($donaturRows, 'master_donatur');
 
         // 10. master_nomor
         $nomorRows = [$this->styledHeaders(['no_hp', 'donatur_id', 'status_nomor', 'wa_aktif', 'tgl_cek_wa', 'tgl_catat', 'catatan'])];
-        foreach (MasterNomor::orderBy('no_hp')->get() as $n) {
-            $nomorRows[] = [
-                $this->txt($n->no_hp),
-                $this->txt($n->donatur_id),
-                $n->status_nomor ?: 'aktif',
-                $n->wa_aktif ? 1 : 0,
-                $n->updated_at ? $n->updated_at->toDateString() : '',
-                $n->tgl_catat ? $n->tgl_catat->toDateString() : '',
-                $n->catatan ?: '',
-            ];
+        if (Schema::hasTable('master_nomor')) {
+            foreach (MasterNomor::orderBy('no_hp')->get() as $n) {
+                $nomorRows[] = [
+                    $this->txt($n->no_hp),
+                    $this->txt($n->donatur_id),
+                    $n->status_nomor ?: 'aktif',
+                    $n->wa_aktif ? 1 : 0,
+                    $this->formatDate($n->updated_at),
+                    $this->formatDate($n->tgl_catat),
+                    $n->catatan ?: '',
+                ];
+            }
         }
         $xlsx->addSheet($nomorRows, 'master_nomor');
 
@@ -235,74 +265,80 @@ class HarpaSpreadsheetExportService
         $olahIm = [$this->styledHeaders($txHeaders)];
         $olahWa = [$this->styledHeaders($txHeaders)];
 
-        foreach (TransaksiDonasi::orderBy('tanggal', 'desc')->get() as $tx) {
-            $rowArr = [
-                $this->txt($tx->donasi_id),
-                $this->txt($tx->donatur_id),
-                $this->txt($tx->no_hp_input),
-                $tx->campaign_id ? $this->txt('CMP' . str_pad((string) $tx->campaign_id, 4, '0', STR_PAD_LEFT)) : '',
-                $tx->campaign_title_raw ?: '',
-                $tx->tanggal ? $tx->tanggal->toDateString() : '',
-                $tx->jam ?: '',
-                (float) $tx->nominal,
-                (int) $tx->kode_unik,
-                (float) $tx->total,
-                $tx->via_bayar ?: '',
-                $this->txt($tx->bank_id),
-                $tx->status_bayar ?: '',
-                $tx->channel_donasi ?: '',
-                $tx->channel_konversi ?: '',
-                $tx->pic_transaksi ?: '',
-                $this->txt($tx->utm_source),
-                $this->txt($tx->utm_campaign),
-                $tx->sumber_data ?: '',
-                $this->txt($tx->ref_asal),
-                $tx->batch_tarik ?: '',
-            ];
-            $txRows[] = $rowArr;
+        if (Schema::hasTable('transaksi_donasi')) {
+            foreach (TransaksiDonasi::orderBy('tanggal', 'desc')->get() as $tx) {
+                $rowArr = [
+                    $this->txt($tx->donasi_id),
+                    $this->txt($tx->donatur_id),
+                    $this->txt($tx->no_hp_input),
+                    $tx->campaign_id ? $this->txt('CMP' . str_pad((string) $tx->campaign_id, 4, '0', STR_PAD_LEFT)) : '',
+                    $tx->campaign_title_raw ?: '',
+                    $this->formatDate($tx->tanggal),
+                    $tx->jam ?: '',
+                    (float) $tx->nominal,
+                    (int) $tx->kode_unik,
+                    (float) $tx->total,
+                    $tx->via_bayar ?: '',
+                    $this->txt($tx->bank_id),
+                    $tx->status_bayar ?: '',
+                    $tx->channel_donasi ?: '',
+                    $tx->channel_konversi ?: '',
+                    $tx->pic_transaksi ?: '',
+                    $this->txt($tx->utm_source),
+                    $this->txt($tx->utm_campaign),
+                    $tx->sumber_data ?: '',
+                    $this->txt($tx->ref_asal),
+                    $tx->batch_tarik ?: '',
+                ];
+                $txRows[] = $rowArr;
 
-            $src = strtoupper((string) $tx->sumber_data);
-            if ($src === 'FH') {
-                $olahFh[] = $rowArr;
-            } elseif ($src === 'IM') {
-                $olahIm[] = $rowArr;
-            } elseif ($src === 'WA') {
-                $olahWa[] = $rowArr;
+                $src = strtoupper((string) $tx->sumber_data);
+                if ($src === 'FH') {
+                    $olahFh[] = $rowArr;
+                } elseif ($src === 'IM') {
+                    $olahIm[] = $rowArr;
+                } elseif ($src === 'WA') {
+                    $olahWa[] = $rowArr;
+                }
             }
         }
         $xlsx->addSheet($txRows, 'transaksi_donasi');
 
         // 12. KONTROL_TARIK
         $ktRows = [$this->styledHeaders(['sumber', 'periode', 'tgl_tarik', 'jml_baris', 'id_pertama', 'id_terakhir', 'ditarik_oleh', 'catatan'])];
-        foreach (KontrolTarik::orderBy('tgl_tarik', 'desc')->get() as $kt) {
-            $ktRows[] = [
-                $kt->sumber,
-                $this->txt($kt->periode),
-                $kt->tgl_tarik ? Carbon::parse($kt->tgl_tarik)->format('Y-m-d H:i:s') : '',
-                (int) $kt->jml_baris,
-                $this->txt($kt->id_pertama),
-                $this->txt($kt->id_terakhir),
-                $kt->ditarik_oleh ?: '',
-                $kt->catatan ?: '',
-            ];
+        if (Schema::hasTable('kontrol_tarik')) {
+            foreach (KontrolTarik::orderBy('tgl_tarik', 'desc')->get() as $kt) {
+                $ktRows[] = [
+                    $kt->sumber,
+                    $this->txt($kt->periode),
+                    $this->formatDate($kt->tgl_tarik, 'Y-m-d H:i:s'),
+                    (int) $kt->jml_baris,
+                    $this->txt($kt->id_pertama),
+                    $this->txt($kt->id_terakhir),
+                    $kt->ditarik_oleh ?: '',
+                    $kt->catatan ?: '',
+                ];
+            }
         }
         $xlsx->addSheet($ktRows, 'KONTROL_TARIK');
 
         // 13. PAPAN_KERJA
         $papanRows = [$this->styledHeaders(['jenis_kendala', 'referensi_id_atau_teks', 'no_hp_input', 'tanggal', 'nominal', 'keterangan'])];
-        $unmappedTitles = TransaksiDonasi::whereNull('campaign_id')->whereNotNull('campaign_title_raw')->distinct()->pluck('campaign_title_raw');
-        foreach ($unmappedTitles as $titleRaw) {
-            $papanRows[] = ['Campaign Belum Dipetakan', $titleRaw, '', '', '', 'Petakan judul ini ke Master Campaign / Alias'];
-        }
-        foreach (TransaksiDonasi::where('donatur_id', 'TANPA-NOMOR')->latest('tanggal')->get() as $tn) {
-            $papanRows[] = [
-                'Transaksi Tanpa Nomor',
-                $this->txt($tn->donasi_id),
-                $this->txt($tn->no_hp_input),
-                $tn->tanggal ? $tn->tanggal->toDateString() : '',
-                (float) $tn->total,
-                'Lengkapi nomor HP / daftarkan donatur_id',
-            ];
+        if (Schema::hasTable('transaksi_donasi')) {
+            $unmappedTitles = TransaksiDonasi::whereNull('campaign_id')->whereNotNull('campaign_title_raw')->distinct()->pluck('campaign_title_raw');
+            foreach ($unmappedTitles as $titleRaw) {
+                $papanRows[] = ['Campaign Belum Dipetakan', $titleRaw, '', '', '', 'Petakan judul ini ke Master Campaign / Alias'];
+            }
+            foreach (TransaksiDonasi::where('donatur_id', 'TANPA-NOMOR')->latest('tanggal')->get() as $tn) {
+                $papanRows[] = [
+                    'Transaksi Tanpa Nomor',
+                    $this->txt($tn->donasi_id),
+                    $this->txt($tn->no_hp_input),
+                    $this->formatDate($tn->tanggal),
+                    (float) $tn->total,
+                    'Lengkapi nomor HP / daftarkan donatur_id',
+                ];
+            }
         }
         $xlsx->addSheet($papanRows, 'PAPAN_KERJA');
 
@@ -321,14 +357,16 @@ class HarpaSpreadsheetExportService
 
         // 20. raw_cek_wa
         $cekWaRows = [$this->styledHeaders(['no_hp', 'is_wa_aktif', 'tgl_cek', 'catatan', 'batch_tarik'])];
-        foreach (RawCekWa::orderBy('tgl_cek', 'desc')->get() as $cw) {
-            $cekWaRows[] = [
-                $this->txt($cw->no_hp),
-                $cw->is_wa_aktif ? 1 : 0,
-                $cw->tgl_cek ? Carbon::parse($cw->tgl_cek)->toDateString() : '',
-                $cw->catatan ?: '',
-                $cw->batch_tarik ?: '',
-            ];
+        if (Schema::hasTable('raw_cek_wa')) {
+            foreach (RawCekWa::orderBy('tgl_cek', 'desc')->get() as $cw) {
+                $cekWaRows[] = [
+                    $this->txt($cw->no_hp),
+                    $cw->is_wa_aktif ? 1 : 0,
+                    $this->formatDate($cw->tgl_cek),
+                    $cw->catatan ?: '',
+                    $cw->batch_tarik ?: '',
+                ];
+            }
         }
         $xlsx->addSheet($cekWaRows, 'raw_cek_wa');
 
