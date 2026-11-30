@@ -16,7 +16,61 @@
             <x-live-clock variant="card" />
 
             {{-- Personal Absensi GPS Card --}}
-            <div x-data="{ showAbsenForm: false }" class="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
+            <div x-data="{
+                showAbsenForm: {{ $errors->any() ? 'true' : 'false' }},
+                photoPreview: null,
+                isCompressing: false,
+                compressPhoto(e) {
+                    const file = e.target.files[0];
+                    if (!file) {
+                        this.photoPreview = null;
+                        if (this.$refs.base64Input) this.$refs.base64Input.value = '';
+                        return;
+                    }
+                    this.isCompressing = true;
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const canvas = document.createElement('canvas');
+                            const maxDim = 1280;
+                            let w = img.width;
+                            let h = img.height;
+                            if (w > h) {
+                                if (w > maxDim) {
+                                    h = Math.round((h * maxDim) / w);
+                                    w = maxDim;
+                                }
+                            } else {
+                                if (h > maxDim) {
+                                    w = Math.round((w * maxDim) / h);
+                                    h = maxDim;
+                                }
+                            }
+                            canvas.width = w;
+                            canvas.height = h;
+                            const ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0, w, h);
+                            const compressed = canvas.toDataURL('image/jpeg', 0.82);
+                            this.photoPreview = compressed;
+                            if (this.$refs.base64Input) this.$refs.base64Input.value = compressed;
+                            this.isCompressing = false;
+                        };
+                        img.onerror = () => {
+                            this.photoPreview = event.target.result;
+                            if (this.$refs.base64Input) this.$refs.base64Input.value = event.target.result;
+                            this.isCompressing = false;
+                        };
+                        img.src = event.target.result;
+                    };
+                    reader.readAsDataURL(file);
+                },
+                clearPhoto() {
+                    this.photoPreview = null;
+                    if (this.$refs.base64Input) this.$refs.base64Input.value = '';
+                    if (this.$refs.fileInput) this.$refs.fileInput.value = '';
+                }
+            }" class="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
                 <div class="flex items-center justify-between">
                     <div>
                         <h2 class="font-montserrat font-black text-slate-900 uppercase tracking-tight italic text-sm">
@@ -74,6 +128,7 @@
                         @csrf
                         <input type="hidden" name="latitude" id="admin_lat">
                         <input type="hidden" name="longitude" id="admin_lng">
+                        <input type="hidden" name="attachment_base64" x-ref="base64Input">
 
                         <div>
                             <label for="admin_att_type" class="block text-xs font-black uppercase tracking-wider text-slate-600 mb-1.5">Tipe Absen</label>
@@ -93,13 +148,29 @@
                             <x-gps-detector latId="admin_lat" lngId="admin_lng" statusId="admin-gps-status" locationId="admin_loc" />
                         </div>
 
-                        <div>
-                            <label for="admin_att_attachment" class="block text-xs font-black uppercase tracking-wider text-slate-600 mb-1.5">Foto Selfie Bukti (opsional)</label>
-                            <input id="admin_att_attachment" type="file" name="attachment" accept="image/*" class="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-xs font-bold text-slate-800 outline-none focus:border-primary-600">
+                        <div class="space-y-2">
+                            <label for="admin_att_attachment" class="block text-xs font-black uppercase tracking-wider text-slate-600">Foto Selfie Bukti (opsional)</label>
+                            <input id="admin_att_attachment" type="file" name="attachment" x-ref="fileInput" @change="compressPhoto($event)" accept="image/*" class="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2 text-xs font-bold text-slate-800 outline-none focus:border-primary-600 file:mr-3 file:py-1 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
+                            
+                            <div x-show="isCompressing" style="display: none;" class="flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
+                                <i class="fa-solid fa-spinner fa-spin"></i> Menyiapkan & mengoptimalkan foto...
+                            </div>
+
+                            <div x-show="photoPreview" style="display: none;" class="relative inline-block mt-1">
+                                <img :src="photoPreview" alt="Preview Selfie Kehadiran" class="h-24 w-24 object-cover rounded-2xl border-2 border-primary-500 shadow-md">
+                                <button type="button" @click="clearPhoto()" aria-label="Hapus foto" class="absolute -top-2 -right-2 bg-rose-600 hover:bg-rose-700 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs shadow-md transition-colors" title="Hapus Foto">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
                         </div>
                         <div class="flex items-end">
-                            <button type="submit" class="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-black text-xs uppercase tracking-wider py-3.5 rounded-2xl shadow-md transition-colors flex items-center justify-center gap-2">
-                                <i class="fa-solid fa-stamp" aria-hidden="true"></i> Kirim Absensi
+                            <button type="submit" :disabled="isCompressing" :class="isCompressing ? 'opacity-50 cursor-not-allowed' : ''" class="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-black text-xs uppercase tracking-wider py-3.5 rounded-2xl shadow-md transition-colors flex items-center justify-center gap-2">
+                                <span x-show="!isCompressing" class="inline-flex items-center gap-2">
+                                    <i class="fa-solid fa-stamp" aria-hidden="true"></i> Kirim Absensi
+                                </span>
+                                <span x-show="isCompressing" style="display: none;" class="inline-flex items-center gap-2">
+                                    <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Memproses Foto...
+                                </span>
                             </button>
                         </div>
                     </form>
@@ -208,7 +279,7 @@
                                         </td>
                                         <td class="py-4 text-right">
                                             @if($att->attachment)
-                                                <a href="{{ $att->attachment }}" target="_blank" rel="noopener noreferrer" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs uppercase tracking-wider px-3.5 py-2 rounded-xl border border-slate-300 inline-flex items-center justify-center gap-1.5 w-fit ml-auto">
+                                                <a href="{{ \Illuminate\Support\Str::startsWith($att->attachment, ['http://', 'https://', 'data:']) ? $att->attachment : asset($att->attachment) }}" target="_blank" rel="noopener noreferrer" class="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs uppercase tracking-wider px-3.5 py-2 rounded-xl border border-slate-300 inline-flex items-center justify-center gap-1.5 w-fit ml-auto">
                                                     <i class="fa-solid fa-image" aria-hidden="true"></i> Lihat Foto
                                                 </a>
                                             @else

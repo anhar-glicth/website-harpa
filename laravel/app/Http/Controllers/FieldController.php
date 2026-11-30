@@ -13,6 +13,8 @@ use App\Models\Distribution;
 use App\Models\CampaignUpdate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class FieldController extends Controller
 {
@@ -69,10 +71,14 @@ class FieldController extends Controller
     {
         $request->validate([
             'type' => 'required|in:check_in,check_out,sakit,izin',
-            'location' => 'nullable|string',
+            'location' => 'nullable|string|max:500',
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
-            'attachment' => 'nullable|image|max:2048',
+            'attachment' => 'nullable|max:25600',
+            'attachment_base64' => 'nullable|string',
+        ], [
+            'type.required' => 'Tipe absensi wajib dipilih.',
+            'attachment.max' => 'Ukuran foto maksimal 25MB.',
         ]);
 
         $data = $request->only(['type', 'location', 'latitude', 'longitude']);
@@ -91,7 +97,23 @@ class FieldController extends Controller
             }
         }
 
-        if ($request->hasFile('attachment')) {
+        // Simpan foto bukti absensi:
+        // Prioritas 1: Dari hasil kompresi Base64 (client-side canvas), sangat ringan (~150-250KB) dan tahan batas PHP upload
+        if ($request->filled('attachment_base64')) {
+            $base64 = $request->input('attachment_base64');
+            if (preg_match('/^data:image\/(\w+);base64,/', $base64, $matches)) {
+                $ext = strtolower($matches[1]);
+                if ($ext === 'jpeg') {
+                    $ext = 'jpg';
+                }
+                $imageData = base64_decode(substr($base64, strpos($base64, ',') + 1));
+                if ($imageData !== false) {
+                    $fileName = 'attendance/' . Str::random(40) . '.' . ($ext ?: 'jpg');
+                    Storage::disk('public')->put($fileName, $imageData);
+                    $data['attachment'] = '/storage/' . $fileName;
+                }
+            }
+        } elseif ($request->hasFile('attachment') && $request->file('attachment')->isValid()) {
             $path = $request->file('attachment')->store('attendance', 'public');
             $data['attachment'] = '/storage/' . $path;
         }

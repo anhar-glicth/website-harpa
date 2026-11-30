@@ -409,6 +409,27 @@
             </div>
         @endif
 
+        @if($errors->any())
+            <div x-data="{ show: true }" x-show="show" class="max-w-7xl mx-auto px-4 mt-6">
+                <div class="bg-rose-50 border border-rose-200 text-rose-800 px-6 py-4 rounded-2xl flex items-start justify-between shadow-sm">
+                    <div class="flex items-start space-x-3">
+                        <i class="fa-solid fa-circle-exclamation text-lg text-rose-700 mt-0.5" aria-hidden="true"></i>
+                        <div>
+                            <span class="text-xs font-black tracking-wide uppercase block">Terjadi Kesalahan:</span>
+                            <ul class="mt-1 list-disc list-inside text-xs font-semibold space-y-0.5">
+                                @foreach($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    </div>
+                    <button type="button" @click="show = false" aria-label="Tutup pesan error" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-rose-700 hover:bg-rose-100">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+        @endif
+
         {{ $slot ?? '' }}
         @yield('content')
     </main>

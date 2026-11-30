@@ -22,7 +22,61 @@
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
                 {{-- Personal Absensi GPS Card --}}
-                <div x-data="{ showAbsenForm: false }" class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
+                <div x-data="{
+                    showAbsenForm: {{ $errors->any() ? 'true' : 'false' }},
+                    photoPreview: null,
+                    isCompressing: false,
+                    compressPhoto(e) {
+                        const file = e.target.files[0];
+                        if (!file) {
+                            this.photoPreview = null;
+                            if (this.$refs.base64Input) this.$refs.base64Input.value = '';
+                            return;
+                        }
+                        this.isCompressing = true;
+                        const reader = new FileReader();
+                        reader.onload = (event) => {
+                            const img = new Image();
+                            img.onload = () => {
+                                const canvas = document.createElement('canvas');
+                                const maxDim = 1280;
+                                let w = img.width;
+                                let h = img.height;
+                                if (w > h) {
+                                    if (w > maxDim) {
+                                        h = Math.round((h * maxDim) / w);
+                                        w = maxDim;
+                                    }
+                                } else {
+                                    if (h > maxDim) {
+                                        w = Math.round((w * maxDim) / h);
+                                        h = maxDim;
+                                    }
+                                }
+                                canvas.width = w;
+                                canvas.height = h;
+                                const ctx = canvas.getContext('2d');
+                                ctx.drawImage(img, 0, 0, w, h);
+                                const compressed = canvas.toDataURL('image/jpeg', 0.82);
+                                this.photoPreview = compressed;
+                                if (this.$refs.base64Input) this.$refs.base64Input.value = compressed;
+                                this.isCompressing = false;
+                            };
+                            img.onerror = () => {
+                                this.photoPreview = event.target.result;
+                                if (this.$refs.base64Input) this.$refs.base64Input.value = event.target.result;
+                                this.isCompressing = false;
+                            };
+                            img.src = event.target.result;
+                        };
+                        reader.readAsDataURL(file);
+                    },
+                    clearPhoto() {
+                        this.photoPreview = null;
+                        if (this.$refs.base64Input) this.$refs.base64Input.value = '';
+                        if (this.$refs.fileInput) this.$refs.fileInput.value = '';
+                    }
+                }" class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
                     <div class="flex items-center justify-between">
                         <div>
                             <h2 class="font-montserrat font-black text-slate-900 uppercase tracking-tight italic text-sm">
@@ -38,24 +92,38 @@
                         </button>
                     </div>
                     @php
-                        $hasCI = $todayAttendance->where('type','check_in')->isNotEmpty();
-                        $hasCO = $todayAttendance->where('type','check_out')->isNotEmpty();
-                        $hasSK = $todayAttendance->where('type','sakit')->isNotEmpty();
-                        $hasIZ = $todayAttendance->where('type','izin')->isNotEmpty();
+                        $ciAtt = $todayAttendance->where('type','check_in')->first();
+                        $coAtt = $todayAttendance->where('type','check_out')->first();
+                        $skAtt = $todayAttendance->where('type','sakit')->first();
+                        $izAtt = $todayAttendance->where('type','izin')->first();
+                        $hasCI = !empty($ciAtt);
+                        $hasCO = !empty($coAtt);
+                        $hasSK = !empty($skAtt);
+                        $hasIZ = !empty($izAtt);
                     @endphp
                     <div class="grid grid-cols-2 gap-2">
                         <div class="flex items-center gap-2.5 p-2.5 rounded-xl border {{ $hasCI ? 'bg-white border-slate-300 shadow-xs' : 'bg-slate-50 border-slate-200' }}">
                             <i class="fa-solid fa-right-to-bracket text-xs {{ $hasCI ? 'text-emerald-700' : 'text-slate-500' }}" aria-hidden="true"></i>
                             <div>
                                 <p class="text-[11px] font-black uppercase tracking-wider {{ $hasCI ? 'text-emerald-700' : 'text-slate-600' }}">Check In</p>
-                                <p class="text-xs font-bold text-slate-800">{{ $hasCI ? $todayAttendance->where('type','check_in')->first()->formatWita('H:i') . ' WITA' : '-' }}</p>
+                                <p class="text-xs font-bold text-slate-800">{{ $hasCI ? $ciAtt->formatWita('H:i') . ' WITA' : '-' }}</p>
+                                @if($hasCI && $ciAtt->attachment)
+                                    <a href="{{ \Illuminate\Support\Str::startsWith($ciAtt->attachment, ['http://', 'https://', 'data:']) ? $ciAtt->attachment : asset($ciAtt->attachment) }}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-primary-600 hover:text-primary-800 font-bold inline-flex items-center gap-1 mt-0.5" title="Lihat Foto Bukti">
+                                        <i class="fa-solid fa-image"></i> Foto
+                                    </a>
+                                @endif
                             </div>
                         </div>
                         <div class="flex items-center gap-2.5 p-2.5 rounded-xl border {{ $hasCO ? 'bg-white border-slate-300 shadow-xs' : 'bg-slate-50 border-slate-200' }}">
                             <i class="fa-solid fa-right-from-bracket text-xs {{ $hasCO ? 'text-[#063f5c]' : 'text-slate-500' }}" aria-hidden="true"></i>
                             <div>
                                 <p class="text-[11px] font-black uppercase tracking-wider {{ $hasCO ? 'text-[#063f5c]' : 'text-slate-600' }}">Check Out</p>
-                                <p class="text-xs font-bold text-slate-800">{{ $hasCO ? $todayAttendance->where('type','check_out')->first()->formatWita('H:i') . ' WITA' : '-' }}</p>
+                                <p class="text-xs font-bold text-slate-800">{{ $hasCO ? $coAtt->formatWita('H:i') . ' WITA' : '-' }}</p>
+                                @if($hasCO && $coAtt->attachment)
+                                    <a href="{{ \Illuminate\Support\Str::startsWith($coAtt->attachment, ['http://', 'https://', 'data:']) ? $coAtt->attachment : asset($coAtt->attachment) }}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-primary-600 hover:text-primary-800 font-bold inline-flex items-center gap-1 mt-0.5" title="Lihat Foto Bukti">
+                                        <i class="fa-solid fa-image"></i> Foto
+                                    </a>
+                                @endif
                             </div>
                         </div>
                         <div class="flex items-center gap-2.5 p-2.5 rounded-xl border {{ $hasSK ? 'bg-white border-slate-300 shadow-xs' : 'bg-slate-50 border-slate-200' }}">
@@ -63,6 +131,11 @@
                             <div>
                                 <p class="text-[11px] font-black uppercase tracking-wider {{ $hasSK ? 'text-amber-800' : 'text-slate-600' }}">Sakit</p>
                                 <p class="text-xs font-bold text-slate-800">{{ $hasSK ? 'Tercatat' : '-' }}</p>
+                                @if($hasSK && $skAtt->attachment)
+                                    <a href="{{ \Illuminate\Support\Str::startsWith($skAtt->attachment, ['http://', 'https://', 'data:']) ? $skAtt->attachment : asset($skAtt->attachment) }}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-primary-600 hover:text-primary-800 font-bold inline-flex items-center gap-1 mt-0.5" title="Lihat Foto Bukti">
+                                        <i class="fa-solid fa-image"></i> Surat
+                                    </a>
+                                @endif
                             </div>
                         </div>
                         <div class="flex items-center gap-2.5 p-2.5 rounded-xl border {{ $hasIZ ? 'bg-white border-slate-300 shadow-xs' : 'bg-slate-50 border-slate-200' }}">
@@ -70,6 +143,11 @@
                             <div>
                                 <p class="text-[11px] font-black uppercase tracking-wider {{ $hasIZ ? 'text-rose-700' : 'text-slate-600' }}">Izin</p>
                                 <p class="text-xs font-bold text-slate-800">{{ $hasIZ ? 'Tercatat' : '-' }}</p>
+                                @if($hasIZ && $izAtt->attachment)
+                                    <a href="{{ \Illuminate\Support\Str::startsWith($izAtt->attachment, ['http://', 'https://', 'data:']) ? $izAtt->attachment : asset($izAtt->attachment) }}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-primary-600 hover:text-primary-800 font-bold inline-flex items-center gap-1 mt-0.5" title="Lihat Foto Bukti">
+                                        <i class="fa-solid fa-image"></i> Surat
+                                    </a>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -78,6 +156,7 @@
                             @csrf
                             <input type="hidden" name="latitude" id="adm_dash_lat">
                             <input type="hidden" name="longitude" id="adm_dash_lng">
+                            <input type="hidden" name="attachment_base64" x-ref="base64Input">
 
                             <select name="type" aria-label="Tipe absensi" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 rounded-2xl px-4 py-3 text-xs font-bold text-slate-800 outline-none focus:border-primary-600">
                                 <option value="check_in">Check In (Masuk)</option>
@@ -89,9 +168,31 @@
                             
                             <x-gps-detector latId="adm_dash_lat" lngId="adm_dash_lng" statusId="adm-dash-gps-status" locationId="adm_dash_loc" />
 
-                            <input type="file" name="attachment" aria-label="Lampiran bukti kehadiran" accept="image/*" class="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-xs text-slate-700">
-                            <button type="submit" class="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-black text-xs uppercase tracking-wider py-3 rounded-2xl transition-colors flex items-center justify-center gap-2">
-                                <i class="fa-solid fa-stamp" aria-hidden="true"></i> Kirim Absensi
+                            <div class="space-y-2">
+                                <label class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                                    Foto Bukti / Selfie (Opsional)
+                                </label>
+                                <input type="file" name="attachment" x-ref="fileInput" @change="compressPhoto($event)" aria-label="Lampiran bukti kehadiran" accept="image/*" class="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2 text-xs text-slate-700 file:mr-3 file:py-1 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
+                                
+                                <div x-show="isCompressing" style="display: none;" class="flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
+                                    <i class="fa-solid fa-spinner fa-spin"></i> Menyiapkan & mengoptimalkan foto...
+                                </div>
+
+                                <div x-show="photoPreview" style="display: none;" class="relative inline-block mt-1">
+                                    <img :src="photoPreview" alt="Preview Selfie Kehadiran" class="h-24 w-24 object-cover rounded-2xl border-2 border-primary-500 shadow-md">
+                                    <button type="button" @click="clearPhoto()" aria-label="Hapus foto" class="absolute -top-2 -right-2 bg-rose-600 hover:bg-rose-700 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs shadow-md transition-colors" title="Hapus Foto">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <button type="submit" :disabled="isCompressing" :class="isCompressing ? 'opacity-50 cursor-not-allowed' : ''" class="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-black text-xs uppercase tracking-wider py-3 rounded-2xl transition-colors flex items-center justify-center gap-2">
+                                <span x-show="!isCompressing" class="inline-flex items-center gap-2">
+                                    <i class="fa-solid fa-stamp" aria-hidden="true"></i> Kirim Absensi
+                                </span>
+                                <span x-show="isCompressing" style="display: none;" class="inline-flex items-center gap-2">
+                                    <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Memproses Foto...
+                                </span>
                             </button>
                         </form>
                     </div>

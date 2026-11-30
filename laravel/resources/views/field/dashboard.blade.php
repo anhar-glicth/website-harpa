@@ -247,13 +247,67 @@
                 <div class="lg:col-span-2 space-y-6">
                     <x-live-clock variant="card" />
 
-                    <div class="bg-white border border-slate-200 p-8 rounded-[2rem] shadow-xl space-y-6">
+                    <div x-data="{
+                        photoPreview: null,
+                        isCompressing: false,
+                        compressPhoto(e) {
+                            const file = e.target.files[0];
+                            if (!file) {
+                                this.photoPreview = null;
+                                if (this.$refs.base64Input) this.$refs.base64Input.value = '';
+                                return;
+                            }
+                            this.isCompressing = true;
+                            const reader = new FileReader();
+                            reader.onload = (event) => {
+                                const img = new Image();
+                                img.onload = () => {
+                                    const canvas = document.createElement('canvas');
+                                    const maxDim = 1280;
+                                    let w = img.width;
+                                    let h = img.height;
+                                    if (w > h) {
+                                        if (w > maxDim) {
+                                            h = Math.round((h * maxDim) / w);
+                                            w = maxDim;
+                                        }
+                                    } else {
+                                        if (h > maxDim) {
+                                            w = Math.round((w * maxDim) / h);
+                                            h = maxDim;
+                                        }
+                                    }
+                                    canvas.width = w;
+                                    canvas.height = h;
+                                    const ctx = canvas.getContext('2d');
+                                    ctx.drawImage(img, 0, 0, w, h);
+                                    const compressed = canvas.toDataURL('image/jpeg', 0.82);
+                                    this.photoPreview = compressed;
+                                    if (this.$refs.base64Input) this.$refs.base64Input.value = compressed;
+                                    this.isCompressing = false;
+                                };
+                                img.onerror = () => {
+                                    this.photoPreview = event.target.result;
+                                    if (this.$refs.base64Input) this.$refs.base64Input.value = event.target.result;
+                                    this.isCompressing = false;
+                                };
+                                img.src = event.target.result;
+                            };
+                            reader.readAsDataURL(file);
+                        },
+                        clearPhoto() {
+                            this.photoPreview = null;
+                            if (this.$refs.base64Input) this.$refs.base64Input.value = '';
+                            if (this.$refs.fileInput) this.$refs.fileInput.value = '';
+                        }
+                    }" class="bg-white border border-slate-200 p-8 rounded-[2rem] shadow-xl space-y-6">
                         <h2 class="font-montserrat font-black uppercase text-sm text-slate-800 tracking-wider">Absensi GPS Harian</h2>
                         
                         <form action="{{ route('field.attendance.store') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
                         @csrf
                         <input type="hidden" name="latitude" id="lat">
                         <input type="hidden" name="longitude" id="lng">
+                        <input type="hidden" name="attachment_base64" x-ref="base64Input">
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
@@ -266,8 +320,19 @@
                                 </select>
                             </div>
                             <div>
-                                <label for="field_att_file" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Foto Bukti / Selfi (Opsional)</label>
-                                <input id="field_att_file" type="file" name="attachment" class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 focus:ring-4 focus:ring-primary-500/10 rounded-2xl px-5 py-3 text-xs font-bold text-slate-800 transition-colors">
+                                <label for="field_att_file" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Foto Bukti / Selfie (Opsional)</label>
+                                <input id="field_att_file" type="file" name="attachment" x-ref="fileInput" @change="compressPhoto($event)" accept="image/*" class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 focus:ring-4 focus:ring-primary-500/10 rounded-2xl px-4 py-2 text-xs font-bold text-slate-800 transition-colors file:mr-3 file:py-1 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
+                                
+                                <div x-show="isCompressing" style="display: none;" class="flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 p-2.5 rounded-xl border border-amber-200 mt-2">
+                                    <i class="fa-solid fa-spinner fa-spin"></i> Menyiapkan & mengoptimalkan foto...
+                                </div>
+
+                                <div x-show="photoPreview" style="display: none;" class="relative inline-block mt-2">
+                                    <img :src="photoPreview" alt="Preview Selfie Kehadiran" class="h-24 w-24 object-cover rounded-2xl border-2 border-primary-500 shadow-md">
+                                    <button type="button" @click="clearPhoto()" aria-label="Hapus foto" class="absolute -top-2 -right-2 bg-rose-600 hover:bg-rose-700 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs shadow-md transition-colors" title="Hapus Foto">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
@@ -278,8 +343,13 @@
 
                         <x-gps-detector latId="lat" lngId="lng" statusId="field-gps-status" locationId="field-loc" />
 
-                        <button type="submit" class="w-full min-h-[48px] bg-primary-600 hover:bg-primary-700 text-white font-black text-sm uppercase tracking-wider py-4 rounded-2xl shadow-lg transition duration-300">
-                            Kirim Absensi <i class="fa-solid fa-stamp ml-2" aria-hidden="true"></i>
+                        <button type="submit" :disabled="isCompressing" :class="isCompressing ? 'opacity-50 cursor-not-allowed' : ''" class="w-full min-h-[48px] bg-primary-600 hover:bg-primary-700 text-white font-black text-sm uppercase tracking-wider py-4 rounded-2xl shadow-lg transition duration-300 flex items-center justify-center gap-2">
+                            <span x-show="!isCompressing" class="inline-flex items-center gap-2">
+                                Kirim Absensi <i class="fa-solid fa-stamp" aria-hidden="true"></i>
+                            </span>
+                            <span x-show="isCompressing" style="display: none;" class="inline-flex items-center gap-2">
+                                <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Memproses Foto...
+                            </span>
                         </button>
                     </form>
 
