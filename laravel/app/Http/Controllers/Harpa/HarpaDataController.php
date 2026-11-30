@@ -51,12 +51,37 @@ class HarpaDataController extends Controller
 
         $campaigns = Campaign::orderBy('title')->get();
 
+        // Metrik Ringkasan Database Harpa
+        $totalTransaksi = TransaksiDonasi::count();
+        $totalNominal = (float) TransaksiDonasi::sum('total');
+        $totalDonatur = MasterDonatur::whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])->count();
+        $totalNomorAktif = MasterNomor::where('wa_aktif', true)->count();
+
+        // 10 Transaksi Terakhir yang Berhasil Masuk Database Bersih
+        $recentTransactions = TransaksiDonasi::with('donatur', 'campaign')
+            ->orderBy('tgl_input', 'desc')
+            ->orderBy('tanggal', 'desc')
+            ->take(10)
+            ->get();
+
+        // Daftar Alias Campaign yang Sudah Terpetakan
+        $existingAliases = RefCampaignAlias::with('campaign')
+            ->latest()
+            ->take(15)
+            ->get();
+
         return view('admin.harpa.papan_kerja', [
             'active'                 => 'harpa_papan_kerja',
             'pendingData'            => $pendingData,
             'unmappedAliases'        => $unmappedAliases,
             'tanpaNomorTransactions' => $tanpaNomorTransactions,
             'campaigns'              => $campaigns,
+            'totalTransaksi'         => $totalTransaksi,
+            'totalNominal'           => $totalNominal,
+            'totalDonatur'           => $totalDonatur,
+            'totalNomorAktif'        => $totalNomorAktif,
+            'recentTransactions'     => $recentTransactions,
+            'existingAliases'        => $existingAliases,
         ]);
     }
 
