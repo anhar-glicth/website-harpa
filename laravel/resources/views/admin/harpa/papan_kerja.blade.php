@@ -17,7 +17,7 @@
                         <div class="flex items-center gap-2 text-xs font-bold text-slate-600 uppercase tracking-widest">
                             <span>Sistem Data Harpa</span>
                             <span aria-hidden="true">/</span>
-                            <span class="text-primary-600 font-black">Gerbang Berhenti &amp; Kontrol Data</span>
+                            <span class="text-primary-600 font-black">Gerbang Berhenti</span>
                         </div>
                         <h1 class="text-xl sm:text-2xl font-montserrat font-black text-slate-900 tracking-tight mt-1 flex items-center gap-2">
                             <i class="fa-solid fa-clipboard-check text-[#f7ad1a]" aria-hidden="true"></i> Papan Kerja &amp; Persetujuan
@@ -32,49 +32,6 @@
                             <i class="fa-solid fa-arrow-left text-sm" aria-hidden="true"></i>
                             Kembali ke Impor
                         </a>
-                    </div>
-                </div>
-
-                <!-- 4 KPI Ringkasan Status Database Harpa -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-                        <div class="w-12 h-12 rounded-xl bg-[#063f5c]/10 text-[#063f5c] flex items-center justify-center text-xl shrink-0">
-                            <i class="fa-solid fa-receipt"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Total Transaksi Masuk</span>
-                            <span class="text-lg font-montserrat font-black text-slate-900 truncate block">{{ number_format($totalTransaksi ?? 0) }}</span>
-                        </div>
-                    </div>
-
-                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-                        <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-xl shrink-0">
-                            <i class="fa-solid fa-hand-holding-dollar"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Total Nominal Terdata</span>
-                            <span class="text-lg font-montserrat font-black text-slate-900 truncate block">Rp {{ number_format($totalNominal ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                    </div>
-
-                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-                        <div class="w-12 h-12 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center text-xl shrink-0">
-                            <i class="fa-solid fa-users"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Master Donatur Unik</span>
-                            <span class="text-lg font-montserrat font-black text-slate-900 truncate block">{{ number_format($totalDonatur ?? 0) }} Donatur</span>
-                        </div>
-                    </div>
-
-                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-                        <div class="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center text-xl shrink-0">
-                            <i class="fa-brands fa-whatsapp"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Nomor WA Valid &amp; Aktif</span>
-                            <span class="text-lg font-montserrat font-black text-slate-900 truncate block">{{ number_format($totalNomorAktif ?? 0) }} Nomor</span>
-                        </div>
                     </div>
                 </div>
         <!-- Flash Messages -->
@@ -232,30 +189,27 @@
                 </div>
             @endif
         @else
-            <!-- KONDISI TENANG: SEMUA DATA LOLOS VERIFIKASI -->
-            <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 rounded-2xl bg-slate-50 border border-slate-200">
-                    <div class="flex items-start gap-4">
-                        <div class="w-12 h-12 rounded-xl bg-emerald-100 border border-emerald-200 text-emerald-800 flex items-center justify-center text-xl shrink-0">
-                            <i class="fa-solid fa-check-double"></i>
+            <!-- KONDISI TENANG: ANTREAN TERVERIFIKASI -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-6">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                Antrean Kosong
+                            </span>
+                            <span class="text-xs text-slate-500 font-medium">Seluruh data batch terakhir telah lolos verifikasi</span>
                         </div>
-                        <div>
-                            <div class="flex items-center gap-2">
-                                <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900">Status Database: 100% Bersih</span>
-                                <span class="text-xs text-slate-500 font-bold">Tidak ada antrean tertahan</span>
-                            </div>
-                            <h2 class="text-base sm:text-lg font-montserrat font-black text-slate-900 mt-1">Papan Kerja Siap &amp; Tidak Ada Kendala</h2>
-                            <p class="text-xs text-slate-600 font-medium mt-0.5">Semua data donasi dari impor terakhir telah tervalidasi dan tersimpan di database induk. Anda dapat mengunduh rekapan Excel atau memetakan alias campaign di bawah.</p>
-                        </div>
+                        <h2 class="text-sm font-montserrat font-bold text-slate-800 mt-1">Papan Kerja Bersih</h2>
+                        <p class="text-xs text-slate-600 mt-0.5">Tidak ada transaksi yang tertahan. Anda dapat mengelola pemetaan alias program atau mengunduh rekapan database di atas.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 shrink-0">
-                        <a href="{{ route('admin.harpa.import_donasi') }}" class="inline-flex items-center min-h-[42px] gap-2 px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs uppercase tracking-wider shadow-sm transition-colors">
-                            <i class="fa-solid fa-cloud-arrow-up"></i>
-                            Impor File Baru
+                        <a href="{{ route('admin.harpa.import_donasi') }}" class="inline-flex items-center min-h-[38px] gap-2 px-3.5 py-2 rounded-xl bg-[#063f5c] hover:bg-[#04324a] text-white font-semibold text-xs transition-colors">
+                            <i class="fa-solid fa-cloud-arrow-up text-xs"></i>
+                            Impor Data Baru
                         </a>
-                        <a href="{{ route('admin.transactions_list') }}" class="inline-flex items-center min-h-[42px] gap-2 px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs uppercase tracking-wider transition-colors">
-                            <i class="fa-solid fa-table-list"></i>
-                            Buka Daftar Transaksi
+                        <a href="{{ route('admin.transactions_list') }}" class="inline-flex items-center min-h-[38px] gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-semibold text-xs transition-colors">
+                            <i class="fa-solid fa-list text-xs"></i>
+                            Daftar Transaksi
                         </a>
                     </div>
                 </div>
@@ -276,36 +230,36 @@
                     </div>
 
                     @if(isset($recentTransactions) && $recentTransactions->isNotEmpty())
-                        <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                        <div class="overflow-x-auto border border-slate-200 rounded-xl">
                             <table class="w-full text-left text-xs">
-                                <thead class="bg-slate-100/70 text-[11px] font-black uppercase tracking-wider text-slate-600 border-b border-slate-200">
+                                <thead class="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
                                     <tr>
-                                        <th class="py-3 px-4">Donasi ID</th>
-                                        <th class="py-3 px-4">Tanggal</th>
-                                        <th class="py-3 px-4">Donatur / No. HP</th>
-                                        <th class="py-3 px-4">Campaign</th>
-                                        <th class="py-3 px-4">Nominal</th>
-                                        <th class="py-3 px-4 text-center">Status DB</th>
+                                        <th class="py-2.5 px-3">Donasi ID</th>
+                                        <th class="py-2.5 px-3">Tanggal</th>
+                                        <th class="py-2.5 px-3">Donatur / No. HP</th>
+                                        <th class="py-2.5 px-3">Campaign</th>
+                                        <th class="py-2.5 px-3 text-right">Nominal</th>
+                                        <th class="py-2.5 px-3 text-center">Status</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-slate-100 bg-white">
                                     @foreach($recentTransactions as $rt)
                                         <tr class="hover:bg-slate-50/80 transition-colors">
-                                            <td class="py-3 px-4 font-mono font-bold text-primary-700 whitespace-nowrap">{{ $rt->donasi_id }}</td>
-                                            <td class="py-3 px-4 text-slate-600 whitespace-nowrap">{{ $rt->tanggal ? $rt->tanggal->format('d M Y') : '-' }}</td>
-                                            <td class="py-3 px-4">
+                                            <td class="py-2.5 px-3 font-mono font-bold text-primary-700 whitespace-nowrap">{{ $rt->donasi_id }}</td>
+                                            <td class="py-2.5 px-3 text-slate-600 whitespace-nowrap">{{ $rt->tanggal ? $rt->tanggal->format('d M Y') : '-' }}</td>
+                                            <td class="py-2.5 px-3">
                                                 <span class="font-bold text-slate-800 block truncate max-w-xs">{{ $rt->donatur->nama_lengkap ?? 'Donatur ' . $rt->donatur_id }}</span>
                                                 <span class="font-mono text-[11px] text-slate-500">{{ $rt->no_hp_input ?: '-' }}</span>
                                             </td>
-                                            <td class="py-3 px-4 text-slate-700 truncate max-w-xs">
+                                            <td class="py-2.5 px-3 text-slate-700 truncate max-w-xs">
                                                 {{ $rt->campaign->title ?? ($rt->campaign_title_raw ?: 'Donasi Umum') }}
                                             </td>
-                                            <td class="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">
+                                            <td class="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap text-right">
                                                 Rp {{ number_format($rt->total, 0, ',', '.') }}
                                             </td>
-                                            <td class="py-3 px-4 text-center">
-                                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 border border-emerald-200 text-emerald-800">
-                                                    <i class="fa-solid fa-check text-[9px]"></i> Valid
+                                            <td class="py-2.5 px-3 text-center">
+                                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 border border-emerald-200 text-emerald-800">
+                                                    Valid
                                                 </span>
                                             </td>
                                         </tr>
@@ -314,8 +268,8 @@
                             </table>
                         </div>
                     @else
-                        <div class="p-6 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-xs text-slate-500">
-                            Belum ada transaksi donasi yang diimpor. Silakan klik tombol <strong>"Impor File Baru"</strong> di atas.
+                        <div class="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">
+                            Belum ada transaksi donasi yang diimpor. Silakan klik tombol <strong>"Impor Data Baru"</strong> di atas.
                         </div>
                     @endif
                 </div>
@@ -328,23 +282,23 @@
                                 <i class="fa-solid fa-tags text-[#f7ad1a]"></i>
                                 Pemetaan Alias Judul Campaign (Alur A)
                             </h3>
-                            <p class="text-[11px] text-slate-500 font-medium">Petakan judul campaign dari file ekspor (misal Facebook/IM) agar otomatis terhubung ke campaign resmi.</p>
+                            <p class="text-[11px] text-slate-500 font-medium">Petakan judul campaign dari file ekspor agar otomatis terhubung ke campaign resmi.</p>
                         </div>
                         <span class="text-xs font-bold text-slate-600">{{ count($existingAliases ?? []) }} Alias Terdaftar</span>
                     </div>
 
                     <!-- Form Tambah Alias Baru Secara Langsung -->
-                    <form action="{{ route('admin.harpa.papan_kerja.approve') }}" method="POST" class="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+                    <form action="{{ route('admin.harpa.papan_kerja.approve') }}" method="POST" class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
                         @csrf
                         <input type="hidden" name="action" value="map_alias">
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div>
                                 <label class="text-[11px] font-bold text-slate-700 uppercase tracking-wider block mb-1">Teks Asli di File Ekspor:</label>
-                                <input type="text" name="teks_asli" required placeholder="Contoh: DARURAT! Penuhi Kebutuhan Mendesak Palestina" class="w-full min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-primary-600 outline-none">
+                                <input type="text" name="teks_asli" required placeholder="Contoh: DARURAT! Penuhi Kebutuhan Mendesak Palestina" class="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-primary-600 outline-none">
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-slate-700 uppercase tracking-wider block mb-1">Hubungkan ke Campaign Resmi Sistem:</label>
-                                <select name="campaign_id" required class="w-full min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-primary-600 outline-none">
+                                <select name="campaign_id" required class="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-primary-600 outline-none">
                                     <option value="">-- Pilih Campaign Resmi --</option>
                                     @foreach($campaigns as $camp)
                                         <option value="{{ $camp->id }}">{{ $camp->title }} (ID: {{ $camp->id }})</option>
@@ -353,7 +307,7 @@
                             </div>
                         </div>
                         <div class="flex justify-end pt-1">
-                            <button type="submit" class="min-h-[40px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black uppercase tracking-wider shadow-sm transition-colors">
+                            <button type="submit" class="min-h-[38px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors">
                                 <i class="fa-solid fa-plus mr-1"></i> Simpan Alias Campaign
                             </button>
                         </div>
@@ -361,26 +315,26 @@
 
                     <!-- Tabel Daftar Alias Aktif -->
                     @if(isset($existingAliases) && $existingAliases->isNotEmpty())
-                        <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                        <div class="overflow-x-auto border border-slate-200 rounded-xl">
                             <table class="w-full text-left text-xs">
-                                <thead class="bg-slate-100/70 text-[11px] font-black uppercase tracking-wider text-slate-600 border-b border-slate-200">
+                                <thead class="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
                                     <tr>
-                                        <th class="py-3 px-4">Teks Asli di File Ekspor</th>
-                                        <th class="py-3 px-4">Campaign Resmi Sistem</th>
-                                        <th class="py-3 px-4">Program</th>
-                                        <th class="py-3 px-4">Catatan</th>
+                                        <th class="py-2.5 px-3">Teks Asli di File Ekspor</th>
+                                        <th class="py-2.5 px-3">Campaign Resmi Sistem</th>
+                                        <th class="py-2.5 px-3">Program</th>
+                                        <th class="py-2.5 px-3">Catatan</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-slate-100 bg-white">
                                     @foreach($existingAliases as $al)
                                         <tr class="hover:bg-slate-50/80 transition-colors">
-                                            <td class="py-3 px-4 font-semibold text-slate-800">"{{ $al->teks_asli }}"</td>
-                                            <td class="py-3 px-4 font-bold text-primary-700">
+                                            <td class="py-2.5 px-3 font-semibold text-slate-800">"{{ $al->teks_asli }}"</td>
+                                            <td class="py-2.5 px-3 font-bold text-primary-700">
                                                 {{ $al->campaign->title ?? $al->nama_campaign_standar }}
                                                 <span class="text-[10px] text-slate-500 font-mono">(ID: {{ $al->campaign_id }})</span>
                                             </td>
-                                            <td class="py-3 px-4 text-slate-600">{{ $al->campaign->programGroup->name ?? 'Palestina' }}</td>
-                                            <td class="py-3 px-4 text-[11px] text-slate-500">{{ $al->catatan ?: '-' }}</td>
+                                            <td class="py-2.5 px-3 text-slate-600">{{ $al->campaign->programGroup->name ?? 'Palestina' }}</td>
+                                            <td class="py-2.5 px-3 text-[11px] text-slate-500">{{ $al->catatan ?: '-' }}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>
