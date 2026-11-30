@@ -60,6 +60,15 @@ class MasterNomor extends Model
      */
     public static function normalize(string $rawNumber): array
     {
+        // 0. Deteksi format ilmiah Excel (contoh: 6.28789E+12 atau 6,28789E+12)
+        if (preg_match('/[0-9]+[.,]?[0-9]*[eE]\+?[0-9]+/i', (string)$rawNumber)) {
+            return [
+                'is_valid' => false,
+                'number'   => null,
+                'error'    => 'Format nomor rusak akibat format ilmiah Excel (E+). Silakan ubah tipe kolom nomor ke Text pada Excel sebelum mengekspor.',
+            ];
+        }
+
         // 1. Bersihkan karakter selain angka
         $clean = preg_replace('/[^0-9]/', '', (string)$rawNumber);
 

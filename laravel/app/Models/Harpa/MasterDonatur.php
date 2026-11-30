@@ -67,6 +67,14 @@ class MasterDonatur extends Model
     }
 
     /**
+     * Scope untuk mengecualikan akun sistem / placeholder khusus (TANPA-NOMOR dan DNR-ERR) dari analisis donatur.
+     */
+    public function scopeRealDonors($query)
+    {
+        return $query->whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR']);
+    }
+
+    /**
      * Generate ID donatur berikutnya berformat DNR + 6 digit (contoh: DNR013115).
      * Berurutan dan tidak pernah dipakai ulang.
      */

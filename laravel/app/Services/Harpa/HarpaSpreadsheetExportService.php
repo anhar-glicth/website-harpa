@@ -212,7 +212,7 @@ class HarpaSpreadsheetExportService
             'kantor_layanan', 'is_aktif', 'catatan',
         ])];
         if (Schema::hasTable('master_donatur')) {
-            foreach (MasterDonatur::orderBy('donatur_id')->get() as $d) {
+            foreach (MasterDonatur::realDonors()->orderBy('donatur_id')->get() as $d) {
                 $donaturRows[] = [
                     $this->txt($d->donatur_id),
                     $this->txt($d->no_hp),
@@ -912,7 +912,7 @@ class HarpaSpreadsheetExportService
     protected function buildSrcDonaturRows(): array
     {
         $rows = [$this->styledHeaders(['donatur_id', 'no_hp', 'nama_lengkap', 'email', 'kota', 'tgl_registrasi', 'sumber_informasi', 'pic_prospek', 'is_aktif'])];
-        foreach (MasterDonatur::orderBy('donatur_id')->get() as $d) {
+        foreach (MasterDonatur::realDonors()->orderBy('donatur_id')->get() as $d) {
             $rows[] = [
                 $this->txt($d->donatur_id),
                 $this->txt($d->no_hp),

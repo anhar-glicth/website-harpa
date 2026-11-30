@@ -82,12 +82,12 @@
             </div>
 
             <!-- TABEL PEMERIKSAAN GERBANG BERHENTI -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <!-- Check 1: Nomor Baru -->
                 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                     <div class="flex items-center justify-between mb-2">
                         <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Nomor Belum Terdaftar</span>
-                        <span class="text-sm font-black tabular-nums {{ count($pendingData['unregistered_numbers'] ?? []) > 0 ? 'text-amber-800' : 'text-emerald-700' }}">
+                        <span class="text-sm font-black tabular-nums {{ count($pendingData['unregistered_numbers'] ?? []) > 0 ? 'text-amber-800' : 'text-slate-800' }}">
                             {{ count($pendingData['unregistered_numbers'] ?? []) }}
                         </span>
                     </div>
@@ -98,7 +98,7 @@
                 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                     <div class="flex items-center justify-between mb-2">
                         <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Campaign Belum Dipetakan</span>
-                        <span class="text-sm font-black tabular-nums {{ count($pendingData['unmapped_campaigns'] ?? []) > 0 ? 'text-rose-700' : 'text-emerald-700' }}">
+                        <span class="text-sm font-black tabular-nums {{ count($pendingData['unmapped_campaigns'] ?? []) > 0 ? 'text-rose-700' : 'text-slate-800' }}">
                             {{ count($pendingData['unmapped_campaigns'] ?? []) }}
                         </span>
                     </div>
@@ -109,11 +109,22 @@
                 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                     <div class="flex items-center justify-between mb-2">
                         <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Tanggal Gagal Dibaca</span>
-                        <span class="text-sm font-black tabular-nums {{ count($pendingData['date_errors'] ?? []) > 0 ? 'text-rose-700' : 'text-emerald-700' }}">
+                        <span class="text-sm font-black tabular-nums {{ count($pendingData['date_errors'] ?? []) > 0 ? 'text-rose-700' : 'text-slate-800' }}">
                             {{ count($pendingData['date_errors'] ?? []) }}
                         </span>
                     </div>
                     <p class="text-xs text-slate-600 font-medium">Format tanggal rusak yang menghentikan proses.</p>
+                </div>
+
+                <!-- Check 4: Transaksi Tanpa Nomor Valid -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Tanpa Nomor Valid</span>
+                        <span class="text-sm font-black tabular-nums {{ ($pendingData['tanpa_nomor_count'] ?? 0) > 0 ? 'text-amber-800' : 'text-slate-800' }}">
+                            {{ $pendingData['tanpa_nomor_count'] ?? 0 }}
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-600 font-medium">Disimpan sebagai TANPA-NOMOR (tidak digugurkan, dikecualikan dari RFM).</p>
                 </div>
             </div>
 

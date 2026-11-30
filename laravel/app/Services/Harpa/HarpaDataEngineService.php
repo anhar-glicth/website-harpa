@@ -202,12 +202,11 @@ class HarpaDataEngineService
 
             // Cek duplikasi ID transaksi
             if ($source === 'WA') {
-                if (RawWa::where('transaksi_id', $invId)->exists()) {
-                    $duplicateInvoices[] = $invId;
-                    continue;
-                }
-            } else {
-                if (RawFhIm::where('sumber', $source)->where('invoice_id', $invId)->exists()) {
+                // Cek duplikasi di transaksi_donasi maupun raw tables
+                $alreadyExists = TransaksiDonasi::where('sumber_data', $source)->where('ref_asal', $invId)->exists()
+                    || ($source === 'WA' ? RawWa::where('transaksi_id', $invId)->exists() : RawFhIm::where('sumber', $source)->where('invoice_id', $invId)->exists());
+
+                if ($alreadyExists) {
                     $duplicateInvoices[] = $invId;
                     continue;
                 }
@@ -1092,7 +1091,7 @@ class HarpaDataEngineService
      */
     public function getLaporanHitungDonatur(): array
     {
-        $donaturs = MasterDonatur::with(['transaksiSukses', 'nomor'])->get();
+        $donaturs = MasterDonatur::realDonors()->with(['transaksiSukses', 'nomor'])->get();
         $now = Carbon::now();
 
         $thChampFreq = (int) HarpaSetting::get('threshold_champion_min_freq', 3);
@@ -1164,7 +1163,7 @@ class HarpaDataEngineService
      */
     public function getLaporanKohort(): array
     {
-        $donaturs = MasterDonatur::with('transaksiSukses')->get();
+        $donaturs = MasterDonatur::realDonors()->with('transaksiSukses')->get();
         $cohortGroups = [];
 
         foreach ($donaturs as $d) {
@@ -1211,7 +1210,7 @@ class HarpaDataEngineService
         $results = [];
 
         foreach ($donaturIds as $did) {
-            $d = MasterDonatur::with(['transaksiSukses', 'nomor'])->find($did);
+            $d = MasterDonatur::realDonors()->with(['transaksiSukses', 'nomor'])->find($did);
             if (!$d) continue;
 
             $phones = $d->nomor->pluck('no_hp')->all();
@@ -1422,7 +1421,7 @@ class HarpaDataEngineService
             $availableYears = [$year, $year - 1];
         }
 
-        $donaturs = MasterDonatur::with(['transaksiSukses' => function($q) use ($year) {
+        $donaturs = MasterDonatur::realDonors()->with(['transaksiSukses' => function($q) use ($year) {
             $q->whereYear('tanggal', $year);
         }])->get();
 
@@ -1536,7 +1535,7 @@ class HarpaDataEngineService
             5 => ['start' => ($fridays[3] ?? 28) + 1, 'end' => $daysInMonth],
         ];
 
-        $donaturs = MasterDonatur::with(['transaksiSukses' => function($q) use ($year, $month) {
+        $donaturs = MasterDonatur::realDonors()->with(['transaksiSukses' => function($q) use ($year, $month) {
             $q->whereYear('tanggal', $year)->whereMonth('tanggal', $month);
         }, 'nomor'])->get();
 
