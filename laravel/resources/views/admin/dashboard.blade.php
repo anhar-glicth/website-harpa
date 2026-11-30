@@ -25,14 +25,24 @@
                 <div x-data="{
                     showAbsenForm: {{ $errors->any() ? 'true' : 'false' }},
                     photoPreview: null,
+                    photoInfo: null,
+                    photoError: null,
                     isCompressing: false,
                     compressPhoto(e) {
                         const file = e.target.files[0];
+                        this.photoError = null;
+                        this.photoInfo = null;
                         if (!file) {
                             this.photoPreview = null;
                             if (this.$refs.base64Input) this.$refs.base64Input.value = '';
                             return;
                         }
+                        if (file.size > 25 * 1024 * 1024) {
+                            this.photoError = 'Ukuran file (' + (file.size / (1024 * 1024)).toFixed(1) + ' MB) melebihi batas maksimal 25 MB. Pilih foto lain.';
+                            this.clearPhoto();
+                            return;
+                        }
+                        const origMb = (file.size / (1024 * 1024)).toFixed(1);
                         this.isCompressing = true;
                         const reader = new FileReader();
                         reader.onload = (event) => {
@@ -60,6 +70,7 @@
                                 const compressed = canvas.toDataURL('image/jpeg', 0.82);
                                 this.photoPreview = compressed;
                                 if (this.$refs.base64Input) this.$refs.base64Input.value = compressed;
+                                this.photoInfo = 'Foto siap (' + (origMb > 0.5 ? origMb + ' MB dioptimalkan' : 'ukuran pas') + ')';
                                 this.isCompressing = false;
                             };
                             img.onerror = () => {
@@ -73,6 +84,8 @@
                     },
                     clearPhoto() {
                         this.photoPreview = null;
+                        this.photoInfo = null;
+                        this.photoError = null;
                         if (this.$refs.base64Input) this.$refs.base64Input.value = '';
                         if (this.$refs.fileInput) this.$refs.fileInput.value = '';
                     }
@@ -168,12 +181,31 @@
                             
                             <x-gps-detector latId="adm_dash_lat" lngId="adm_dash_lng" statusId="adm-dash-gps-status" locationId="adm_dash_loc" />
 
-                            <div class="space-y-2">
-                                <label class="block text-xs font-bold uppercase tracking-wider text-slate-600">
-                                    Foto Bukti / Selfie (Opsional)
-                                </label>
+                            <div class="space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                                        Foto Bukti / Selfie (Opsional)
+                                    </label>
+                                    <span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                                        Maks. 25 MB
+                                    </span>
+                                </div>
                                 <input type="file" name="attachment" x-ref="fileInput" @change="compressPhoto($event)" aria-label="Lampiran bukti kehadiran" accept="image/*" class="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2 text-xs text-slate-700 file:mr-3 file:py-1 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
                                 
+                                <p class="text-[11px] text-slate-500 font-medium leading-tight">
+                                    Format: JPG, PNG, WEBP, HEIC (Maksimal 25 MB). Foto kamera ponsel otomatis dioptimalkan agar hemat kuota dan cepat terkirim.
+                                </p>
+
+                                <div x-show="photoInfo" style="display: none;" class="text-[11px] font-bold text-emerald-700 flex items-center gap-1.5 mt-1 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+                                    <i class="fa-solid fa-circle-check"></i>
+                                    <span x-text="photoInfo"></span>
+                                </div>
+
+                                <div x-show="photoError" style="display: none;" class="text-[11px] font-bold text-rose-700 flex items-center gap-1.5 mt-1 bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200">
+                                    <i class="fa-solid fa-triangle-exclamation"></i>
+                                    <span x-text="photoError"></span>
+                                </div>
+
                                 <div x-show="isCompressing" style="display: none;" class="flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
                                     <i class="fa-solid fa-spinner fa-spin"></i> Menyiapkan & mengoptimalkan foto...
                                 </div>
