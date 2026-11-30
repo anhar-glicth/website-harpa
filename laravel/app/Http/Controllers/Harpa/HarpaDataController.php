@@ -34,6 +34,7 @@ class HarpaDataController extends Controller
      */
     public function papanKerja(Request $request)
     {
+        MasterDonatur::ensureSystemDonorsExist();
         $pendingData = session('harpa_pending_import');
 
         // Alias campaign yang belum terpetakan di sistem
@@ -142,6 +143,7 @@ class HarpaDataController extends Controller
      */
     public function importDonationsForm(Request $request)
     {
+        MasterDonatur::ensureSystemDonorsExist();
         $kontrolTarik = KontrolTarik::latest('tgl_tarik')->take(20)->get();
         $campaigns = Campaign::orderBy('title')->get();
         $latestManual = TransaksiDonasi::with('donatur')
@@ -185,6 +187,8 @@ class HarpaDataController extends Controller
 
         DB::beginTransaction();
         try {
+            MasterDonatur::ensureSystemDonorsExist();
+
             // 1. Normalisasi Nomor HP sesuai standar Harpa (628...)
             $normPhone = MasterNomor::normalize($request->no_hp);
             $cleanPhone = $normPhone['number'];

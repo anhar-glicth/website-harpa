@@ -73,6 +73,7 @@ class MasterDonatur extends Model
     public static function generateNextId(): string
     {
         $lastDonatur = static::where('donatur_id', 'like', 'DNR%')
+            ->where('donatur_id', 'not like', 'DNR-%')
             ->orderByRaw("CAST(SUBSTRING(donatur_id, 4) AS UNSIGNED) DESC")
             ->first();
 
@@ -84,6 +85,37 @@ class MasterDonatur extends Model
         }
 
         return 'DNR' . str_pad((string) $nextNumber, 6, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Pastikan akun sistem / placeholder khusus (seperti TANPA-NOMOR dan DNR-ERR)
+     * selalu tersedia di tabel master_donatur agar integritas Foreign Key tetap terjaga.
+     */
+    public static function ensureSystemDonorsExist(): void
+    {
+        static::firstOrCreate(
+            ['donatur_id' => 'TANPA-NOMOR'],
+            [
+                'no_hp'          => null,
+                'nama_lengkap'   => 'Donatur Tanpa Nomor / Tidak Valid',
+                'is_aktif'       => false,
+                'tgl_registrasi' => now()->toDateString(),
+                'tgl_input'      => now(),
+                'catatan'        => 'Placeholder sistem untuk transaksi donasi tanpa nomor HP valid',
+            ]
+        );
+
+        static::firstOrCreate(
+            ['donatur_id' => 'DNR-ERR'],
+            [
+                'no_hp'          => null,
+                'nama_lengkap'   => 'Donatur Belum Teridentifikasi',
+                'is_aktif'       => false,
+                'tgl_registrasi' => now()->toDateString(),
+                'tgl_input'      => now(),
+                'catatan'        => 'Placeholder sistem untuk transaksi donasi yang nomornya belum terdaftar di Master Nomor',
+            ]
+        );
     }
 
     /**

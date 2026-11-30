@@ -154,6 +154,7 @@ class HarpaDataEngineService
         bool $commitDirectly = false,
         ?string $extension = null
     ): array {
+        MasterDonatur::ensureSystemDonorsExist();
         $source = strtoupper(trim($source));
         $fileData = $this->readFile($filePath, $extension);
         $headers = $fileData['headers'];
@@ -312,6 +313,9 @@ class HarpaDataEngineService
         if ($commitDirectly && !$hasDateErrors) {
             DB::beginTransaction();
             try {
+                // 0. Pastikan placeholder donatur sistem (TANPA-NOMOR & DNR-ERR) selalu ada
+                MasterDonatur::ensureSystemDonorsExist();
+
                 // 1. Daftarkan nomor-nomor baru sekaligus donatur_id baru jika belum ada
                 foreach ($unregisteredNumbers as $phone => $name) {
                     $nextDnr = MasterDonatur::generateNextId();
@@ -359,6 +363,17 @@ class HarpaDataEngineService
                         $finalDonaturId = $nm ? $nm->donatur_id : ($p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR');
                     }
 
+                    // Keamanan integritas Foreign Key: Pastikan donatur_id ada di master_donatur
+                    if (!MasterDonatur::where('donatur_id', $finalDonaturId)->exists()) {
+                        $finalDonaturId = $p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR';
+                    }
+
+                    // Keamanan integritas Foreign Key: Pastikan campaign_id valid jika terisi
+                    $campaignId = $p['campaign_id'];
+                    if ($campaignId && !Campaign::where('id', $campaignId)->exists()) {
+                        $campaignId = null;
+                    }
+
                     // Generate donasi_id
                     $donasiId = TransaksiDonasi::generateNextId($source);
 
@@ -367,7 +382,7 @@ class HarpaDataEngineService
                         'donasi_id'          => $donasiId,
                         'donatur_id'         => $finalDonaturId,
                         'no_hp_input'        => $p['no_hp_clean'],
-                        'campaign_id'        => $p['campaign_id'],
+                        'campaign_id'        => $campaignId,
                         'campaign_title_raw' => $p['campaign_title_raw'],
                         'tanggal'            => $p['tanggal'] ?: now()->toDateString(),
                         'jam'                => $p['jam'] ?: now()->toTimeString(),
