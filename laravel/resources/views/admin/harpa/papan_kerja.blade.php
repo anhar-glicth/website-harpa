@@ -199,16 +199,8 @@
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-6">
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
                     <div>
-                        <div class="flex items-center gap-2">
-                            <span class="inline-flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                                <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
-                                Antrean Kosong
-                            </span>
-                            <span class="text-slate-300 text-xs" aria-hidden="true">&bull;</span>
-                            <span class="text-xs text-slate-500 font-medium">Seluruh data batch terakhir telah lolos verifikasi</span>
-                        </div>
-                        <h2 class="text-sm font-montserrat font-bold text-slate-800 mt-1">Papan Kerja Bersih</h2>
-                        <p class="text-xs text-slate-600 mt-0.5">Tidak ada transaksi yang tertahan. Anda dapat mengelola pemetaan alias program atau mengunduh rekapan database di atas.</p>
+                        <h2 class="text-sm font-montserrat font-bold text-slate-900">Papan Kerja Bersih (Tidak Ada Antrean)</h2>
+                        <p class="text-xs text-slate-600 mt-1">Seluruh data donasi yang telah diimpor sebelumnya telah lolos verifikasi dan tersimpan rapi di database.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 shrink-0">
                         <a href="{{ route('admin.harpa.import_donasi') }}" class="inline-flex items-center min-h-[38px] gap-2 px-3.5 py-2 rounded-xl bg-[#063f5c] hover:bg-[#04324a] text-white font-semibold text-xs transition-colors">
@@ -266,11 +258,8 @@
                                             <td class="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap text-right">
                                                 Rp {{ number_format($rt->total, 0, ',', '.') }}
                                             </td>
-                                            <td class="py-2.5 px-3 text-center">
-                                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0"></span>
-                                                    Valid
-                                                </span>
+                                            <td class="py-2.5 px-3 text-center text-xs text-slate-600 font-medium whitespace-nowrap">
+                                                Valid
                                             </td>
                                             <td class="py-2.5 px-3 text-right whitespace-nowrap">
                                                 <form action="{{ route('admin.harpa.transaction.delete', $rt->donasi_id) }}" method="POST" class="inline" onsubmit="return confirm('Hapus transaksi {{ $rt->donasi_id }} (Rp {{ number_format($rt->total, 0, ',', '.') }})?')">
