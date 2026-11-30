@@ -331,6 +331,7 @@ class FieldController extends Controller
         ]);
 
         $data = [
+            'distribution_code' => 'DIS-' . date('Ym') . '-' . rand(100, 999),
             'worker_id' => Auth::id(),
             'program_id' => $request->campaign_id,
             'title' => $request->title,

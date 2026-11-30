@@ -63,11 +63,11 @@
         </button>
         <div x-show="isOpen" x-collapse class="p-3 space-y-1.5">
             @if(Auth::user()->canAccessMenu('dashboard'))
-            <a href="{{ route('admin.dashboard') }}" class="{{ $menuLinkBase }} {{ $active === 'dashboard' ? $menuLinkActive : $menuLinkIdle }}">
-                <div class="{{ $iconBoxBase }} {{ $active === 'dashboard' ? $iconBoxActive : $iconBoxIdle }}">
+            <a href="{{ Auth::user()->isFieldWorker() ? route('field.dashboard') : route('admin.dashboard') }}" class="{{ $menuLinkBase }} {{ in_array($active, ['dashboard', 'field_dashboard']) ? $menuLinkActive : $menuLinkIdle }}">
+                <div class="{{ $iconBoxBase }} {{ in_array($active, ['dashboard', 'field_dashboard']) ? $iconBoxActive : $iconBoxIdle }}">
                     <i class="fa-solid fa-chart-pie text-xs" aria-hidden="true"></i>
                 </div>
-                <span class="whitespace-nowrap">Dashboard</span>
+                <span class="whitespace-nowrap">{{ Auth::user()->isFieldWorker() ? 'Dashboard Lapangan' : 'Dashboard' }}</span>
             </a>
             @endif
 
