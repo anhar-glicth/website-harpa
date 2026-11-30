@@ -41,6 +41,12 @@
                 <span>{{ session('success') }}</span>
             </div>
         @endif
+        @if(session('error'))
+            <div role="alert" class="p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-3 shadow-sm">
+                <i class="fa-solid fa-circle-exclamation text-rose-700 text-base" aria-hidden="true"></i>
+                <span>{{ session('error') }}</span>
+            </div>
+        @endif
         @if(session('info'))
             <div role="status" class="p-4 rounded-2xl bg-sky-50 border border-sky-300 text-sky-900 text-xs font-bold flex items-center gap-3 shadow-sm">
                 <i class="fa-solid fa-circle-info text-sky-700 text-base" aria-hidden="true"></i>

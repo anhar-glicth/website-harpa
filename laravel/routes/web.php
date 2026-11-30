@@ -184,7 +184,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/admin/transactions-list', [AdminController::class, 'transactionsList'])->name('admin.transactions_list');
     Route::post('/admin/transactions/store', [AdminController::class, 'storeTransaction'])->name('admin.transactions.store');
     Route::put('/admin/transactions/{id}/update', [AdminController::class, 'updateTransaction'])->name('admin.transactions.update');
-    Route::delete('/admin/transactions/{id}/delete', [AdminController::class, 'deleteTransaction'])->name('admin.transactions.delete');
+    Route::match(['get', 'post', 'delete'], '/admin/transactions/{id}/delete', [AdminController::class, 'deleteTransaction'])->name('admin.transactions.delete');
     Route::get('/admin/transactions/export', [AdminController::class, 'exportTransactions'])->name('admin.transactions.export');
     Route::post('/admin/transactions/import', [AdminController::class, 'importTransactions'])->name('admin.transactions.import');
     Route::get('/admin/transactions/template', [AdminController::class, 'downloadTransactionsTemplate'])->name('admin.transactions.template');
@@ -218,7 +218,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::get('/import-donasi', [HarpaDataController::class, 'importDonationsForm'])->name('import_donasi');
         Route::post('/import-donasi', [HarpaDataController::class, 'importDonationsSubmit'])->name('import_donasi.submit');
         Route::post('/import-donasi/manual', [HarpaDataController::class, 'storeManualDonation'])->name('import_donasi.manual');
-        Route::delete('/transactions/{donasiId}/delete', [HarpaDataController::class, 'deleteTransaction'])->name('transaction.delete');
+        Route::match(['get', 'post', 'delete'], '/transactions/{donasiId}/delete', [HarpaDataController::class, 'deleteTransaction'])->name('transaction.delete');
         Route::get('/blast', [HarpaDataController::class, 'blastHistory'])->name('blast_history');
         Route::post('/blast', [HarpaDataController::class, 'importBlastSubmit'])->name('blast.submit');
         Route::post('/blast/manual', [HarpaDataController::class, 'storeManualBlast'])->name('blast.manual');

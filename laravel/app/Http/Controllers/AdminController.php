@@ -3626,21 +3626,42 @@ class AdminController extends Controller
 
     public function deleteTransaction($id)
     {
-        if (!Auth::user()->isAdmin()) {
-            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin yang berhak menghapus data transaksi donasi.');
+        $user = Auth::user();
+        if (!$user || (!$user->isAdmin() && !$user->isFinance())) {
+            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin atau Staff Keuangan yang berhak menghapus data transaksi donasi.');
         }
 
-        $donation = Donation::findOrFail($id);
-        $txId = $donation->transaction_id;
+        try {
+            DB::beginTransaction();
 
-        // Sinkronkan penghapusan ke tabel transaksi_donasi (Sistem Data Harpa) jika ada
-        if (!empty($txId)) {
-            \App\Models\Harpa\TransaksiDonasi::where('donasi_id', $txId)->delete();
+            $donation = null;
+            if (is_numeric($id)) {
+                $donation = Donation::find($id);
+            }
+
+            if (!$donation) {
+                $donation = Donation::where('transaction_id', $id)->first();
+            }
+
+            $txId = $donation ? $donation->transaction_id : $id;
+
+            // Sinkronkan penghapusan ke tabel transaksi_donasi (Sistem Data Harpa) jika ada
+            if (!empty($txId)) {
+                \App\Models\Harpa\TransaksiDonasi::where('donasi_id', $txId)->delete();
+            }
+
+            if ($donation) {
+                $donation->delete();
+            }
+
+            DB::commit();
+
+            return redirect()->back()->with('success', 'Data Transaksi berhasil dihapus.');
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            \Illuminate\Support\Facades\Log::error("Gagal menghapus transaksi {$id}: " . $e->getMessage());
+            return redirect()->back()->with('error', 'Gagal menghapus data transaksi: ' . $e->getMessage());
         }
-
-        $donation->delete();
-
-        return redirect()->back()->with('success', 'Data Transaksi berhasil dihapus.');
     }
 
     public function exportTransactions(Request $request)

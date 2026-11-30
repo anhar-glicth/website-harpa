@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Harpa;
 
 use App\Http\Controllers\Controller;
 use App\Models\Campaign;
+use App\Models\Donation;
 use App\Models\Harpa\KontrolBlast;
 use App\Models\Harpa\KontrolTarik;
 use App\Models\Harpa\MasterDonatur;
@@ -168,19 +169,35 @@ class HarpaDataController extends Controller
      */
     public function deleteTransaction(Request $request, string $donasiId)
     {
-        if (!Auth::user()->isAdmin() && !Auth::user()->isFinance()) {
-            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin atau Staff Keuangan yang berhak menghapus transaksi.');
+        try {
+            $user = Auth::user();
+            if (!$user || (!$user->isAdmin() && !$user->isFinance())) {
+                return redirect()->route('admin.harpa.papan_kerja')->with('error', 'Akses ditolak: Hanya Super Admin atau Staff Keuangan yang berhak menghapus transaksi.');
+            }
+
+            DB::beginTransaction();
+
+            // 1. Hapus dari tabel transaksi_donasi Harpa Data
+            TransaksiDonasi::where('donasi_id', $donasiId)->delete();
+
+            // 2. Hapus juga dari tabel donations web jika ada
+            Donation::where('transaction_id', $donasiId)->delete();
+
+            if (is_numeric($donasiId)) {
+                Donation::where('id', $donasiId)->delete();
+            }
+
+            DB::commit();
+
+            return redirect()->route('admin.harpa.papan_kerja')->with('success', "Transaksi {$donasiId} berhasil dihapus dari sistem.");
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error("Gagal menghapus transaksi {$donasiId}: " . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return redirect()->route('admin.harpa.papan_kerja')->with('error', 'Gagal menghapus transaksi: ' . $e->getMessage());
         }
-
-        $trx = TransaksiDonasi::where('donasi_id', $donasiId)->first();
-        if ($trx) {
-            $trx->delete();
-        }
-
-        // Hapus juga dari tabel donations web jika ada
-        Donation::where('transaction_id', $donasiId)->delete();
-
-        return redirect()->back()->with('success', "Transaksi {$donasiId} berhasil dihapus dari database.");
     }
 
     /**
