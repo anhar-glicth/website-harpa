@@ -217,6 +217,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/papan-kerja/approve', [HarpaDataController::class, 'papanKerjaApprove'])->name('papan_kerja.approve');
         Route::get('/import-donasi', [HarpaDataController::class, 'importDonationsForm'])->name('import_donasi');
         Route::post('/import-donasi', [HarpaDataController::class, 'importDonationsSubmit'])->name('import_donasi.submit');
+        Route::post('/import-donasi/prepare', [HarpaDataController::class, 'importDonationsPrepare'])->name('import_donasi.prepare');
+        Route::post('/import-donasi/chunk', [HarpaDataController::class, 'importDonationsChunk'])->name('import_donasi.chunk');
         Route::post('/import-donasi/manual', [HarpaDataController::class, 'storeManualDonation'])->name('import_donasi.manual');
         Route::match(['get', 'post', 'delete'], '/transactions/{donasiId}/delete', [HarpaDataController::class, 'deleteTransaction'])->name('transaction.delete');
         Route::get('/blast', [HarpaDataController::class, 'blastHistory'])->name('blast_history');

@@ -97,7 +97,7 @@
                                 </div>
                             </div>
 
-                            <form action="{{ route('admin.harpa.import_donasi.submit') }}" method="POST" enctype="multipart/form-data" class="space-y-6">
+                            <form id="harpaImportForm" action="{{ route('admin.harpa.import_donasi.submit') }}" method="POST" enctype="multipart/form-data" class="space-y-6">
                                 @csrf
 
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -158,10 +158,27 @@
                                     </label>
                                 </div>
 
+                                <!-- Panel Progress Impor Bertahap (Otomatis aktif saat submit untuk file besar / 50.000+ baris) -->
+                                <div id="harpaImportProgress" class="hidden p-4 rounded-xl bg-white border border-slate-200 space-y-2.5" aria-live="polite">
+                                    <div class="flex items-center justify-between gap-2 text-xs">
+                                        <span id="harpaImportStatusText" class="font-bold text-slate-800">Mengunggah dan memeriksa file...</span>
+                                        <span id="harpaImportPercentText" class="font-mono font-bold text-[#063f5c] tabular-nums">0%</span>
+                                    </div>
+                                    <div class="w-full bg-slate-200 rounded-md h-2.5 overflow-hidden">
+                                        <div id="harpaImportBar" class="bg-[#063f5c] h-2.5 transition-all duration-200" style="width: 0%"></div>
+                                    </div>
+                                    <p id="harpaImportSubText" class="text-xs text-slate-600">Mohon jangan menutup halaman ini hingga proses impor selesai.</p>
+                                </div>
+
+                                <div id="harpaImportError" role="alert" class="hidden p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-rose-600 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
+                                    <i class="fa-solid fa-circle-xmark text-rose-600 text-sm shrink-0" aria-hidden="true"></i>
+                                    <span id="harpaImportErrorText" class="font-semibold"></span>
+                                </div>
+
                                 <div class="pt-2 flex justify-end">
-                                    <button type="submit" class="min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-black text-xs uppercase tracking-widest px-8 py-3.5 rounded-xl shadow-md transition-colors flex items-center gap-2 cursor-pointer">
+                                    <button id="harpaImportBtn" type="submit" class="min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-black text-xs uppercase tracking-widest px-8 py-3.5 rounded-xl shadow-md transition-colors flex items-center gap-2 cursor-pointer">
                                         <i class="fa-solid fa-gears" aria-hidden="true"></i>
-                                        Periksa &amp; Masukkan Data
+                                        <span id="harpaImportBtnText">Periksa &amp; Masukkan Data</span>
                                     </button>
                                 </div>
                             </form>
@@ -593,5 +610,122 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('harpaImportForm');
+    if (!form) return;
+
+    const btn = document.getElementById('harpaImportBtn');
+    const btnText = document.getElementById('harpaImportBtnText');
+    const progressWrap = document.getElementById('harpaImportProgress');
+    const statusText = document.getElementById('harpaImportStatusText');
+    const percentText = document.getElementById('harpaImportPercentText');
+    const bar = document.getElementById('harpaImportBar');
+    const subText = document.getElementById('harpaImportSubText');
+    const errBox = document.getElementById('harpaImportError');
+    const errText = document.getElementById('harpaImportErrorText');
+
+    function showError(msg) {
+        errText.textContent = msg || 'Terjadi kesalahan saat mengimpor data.';
+        errBox.classList.remove('hidden');
+        btn.disabled = false;
+        btnText.textContent = 'Periksa & Masukkan Data';
+    }
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        errBox.classList.add('hidden');
+        progressWrap.classList.remove('hidden');
+        btn.disabled = true;
+        btnText.textContent = 'Sedang Memproses...';
+        statusText.textContent = 'Mengunggah & memvalidasi file donasi...';
+        percentText.textContent = '5%';
+        bar.style.width = '5%';
+        subText.textContent = 'Memeriksa format kolom, tanggal, duplikasi, dan daftar donatur.';
+
+        try {
+            const formData = new FormData(form);
+            const csrfToken = form.querySelector('input[name="_token"]').value;
+
+            const prepResp = await fetch("{{ route('admin.harpa.import_donasi.prepare') }}", {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: formData
+            });
+
+            let prepData;
+            try {
+                prepData = await prepResp.json();
+            } catch (_) {
+                throw new Error('Server mengembalikan respons tidak valid (Status ' + prepResp.status + ').');
+            }
+
+            if (!prepResp.ok || prepData.status === 'ERROR') {
+                throw new Error(prepData.message || 'Gagal memeriksa file.');
+            }
+
+            if (prepData.status === 'STOP' || prepData.status === 'SIAP' || prepData.status === 'SUCCESS') {
+                bar.style.width = '100%';
+                percentText.textContent = '100%';
+                statusText.textContent = prepData.message || 'Selesai memeriksa file.';
+                window.location.href = prepData.redirect || "{{ route('admin.harpa.papan_kerja') }}";
+                return;
+            }
+
+            if (prepData.status === 'READY_CHUNKS') {
+                const totalChunks = Number(prepData.total_chunks || 1);
+                const totalRows = Number(prepData.total_rows || 0);
+                const token = prepData.token;
+
+                for (let idx = 0; idx < totalChunks; idx++) {
+                    const pctStart = Math.round(10 + ((idx / totalChunks) * 85));
+                    statusText.textContent = `Menyimpan batch ${idx + 1} dari ${totalChunks} (${totalRows.toLocaleString('id-ID')} total baris)...`;
+                    percentText.textContent = pctStart + '%';
+                    bar.style.width = pctStart + '%';
+                    subText.textContent = 'Data disimpan bertahap per 2.000 baris agar bebas timeout.';
+
+                    const chunkResp = await fetch("{{ route('admin.harpa.import_donasi.chunk') }}", {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken,
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body: JSON.stringify({ token: token, chunk_index: idx })
+                    });
+
+                    let chunkData;
+                    try {
+                        chunkData = await chunkResp.json();
+                    } catch (_) {
+                        throw new Error(`Batch ${idx + 1} gagal dibaca (Status ${chunkResp.status}).`);
+                    }
+
+                    if (!chunkResp.ok || chunkData.status === 'ERROR') {
+                        throw new Error(chunkData.message || `Gagal menyimpan batch ${idx + 1}.`);
+                    }
+
+                    if (chunkData.status === 'ALL_DONE') {
+                        bar.style.width = '100%';
+                        percentText.textContent = '100%';
+                        statusText.textContent = chunkData.message || 'Semua batch berhasil disimpan.';
+                        subText.textContent = 'Memuat ulang halaman...';
+                        window.location.href = chunkData.redirect || "{{ route('admin.harpa.import_donasi') }}";
+                        return;
+                    }
+                }
+            }
+        } catch (err) {
+            showError(err.message || 'Gagal terhubung ke server.');
+        }
+    });
+});
+</script>
 @endsection
 

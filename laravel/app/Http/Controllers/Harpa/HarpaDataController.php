@@ -423,6 +423,104 @@ class HarpaDataController extends Controller
     }
 
     /**
+     * Tahap 1 Impor Bertahap (AJAX): Unggah, parsing, dan pecah ke chunk 2.000 baris agar bebas 504 timeout.
+     */
+    public function importDonationsPrepare(Request $request)
+    {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
+        $request->validate([
+            'file'            => 'required|file|max:51200',
+            'source'          => 'required|in:FH,IM,WA',
+            'periode'         => 'required|string|regex:/^\d{4}-\d{2}$/',
+            'commit_directly' => 'nullable|boolean',
+        ]);
+
+        $file = $request->file('file');
+        $source = $request->source;
+        $periode = $request->periode;
+        $userName = Auth::user()->name;
+        $commitDirectly = (bool) $request->commit_directly;
+
+        try {
+            $res = $this->engine->prepareDonationImportChunks(
+                $file->getRealPath(),
+                $source,
+                $periode,
+                $userName,
+                $commitDirectly,
+                $file->getClientOriginalExtension(),
+                2000
+            );
+
+            if ($res['status'] === 'SUCCESS') {
+                session()->forget('harpa_pending_import');
+                session()->flash('success', $res['message']);
+                return response()->json([
+                    'status'   => 'SUCCESS',
+                    'message'  => $res['message'],
+                    'redirect' => route('admin.harpa.import_donasi'),
+                ]);
+            }
+
+            if ($res['status'] === 'STOP' || $res['status'] === 'SIAP') {
+                session(['harpa_pending_import' => $res]);
+                session()->flash('warning', "Proses impor tertahan di Gerbang Berhenti (Papan Kerja): " . ($res['message'] ?? 'Terdapat nomor baru atau judul campaign yang belum dipetakan.'));
+                return response()->json([
+                    'status'   => $res['status'],
+                    'message'  => $res['message'] ?? 'Dialihkan ke Papan Kerja.',
+                    'redirect' => route('admin.harpa.papan_kerja'),
+                ]);
+            }
+
+            return response()->json($res);
+        } catch (\Throwable $e) {
+            Log::error('Harpa Prepare Import Error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Gagal membaca/memeriksa file: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Tahap 2 Impor Bertahap (AJAX): Simpan 1 chunk (maks 2.000 baris) per request.
+     */
+    public function importDonationsChunk(Request $request)
+    {
+        $request->validate([
+            'token'       => 'required|string',
+            'chunk_index' => 'required|integer|min:0',
+        ]);
+
+        try {
+            $res = $this->engine->commitDonationChunk(
+                $request->input('token'),
+                (int) $request->input('chunk_index')
+            );
+
+            if (($res['status'] ?? '') === 'ALL_DONE') {
+                session()->forget('harpa_pending_import');
+                session()->flash('success', $res['message']);
+                $res['redirect'] = route('admin.harpa.import_donasi');
+            }
+
+            return response()->json($res);
+        } catch (\Throwable $e) {
+            Log::error('Harpa Chunk Import Error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Gagal menyimpan batch data: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
      * Modul Riwayat Blast Everpro (Alur B) & 6 Diagnosa Integritas.
      */
     public function blastHistory(Request $request)
