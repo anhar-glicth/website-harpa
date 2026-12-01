@@ -170,6 +170,22 @@
                                     <p id="harpaImportSubText" class="text-xs text-slate-600">Mohon jangan menutup halaman ini hingga proses impor selesai.</p>
                                 </div>
 
+                                <div id="harpaImportWarning" role="alert" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-200 border-l-4 border-l-amber-500 text-amber-950 text-xs space-y-2 shadow-xs">
+                                    <div class="flex items-start gap-3">
+                                        <i class="fa-solid fa-triangle-exclamation text-amber-700 text-sm mt-0.5 shrink-0" aria-hidden="true"></i>
+                                        <div class="space-y-1">
+                                            <p class="font-bold text-amber-900">Peringatan Struktur Kolom File Tidak Sesuai Template</p>
+                                            <p id="harpaImportWarningText" class="font-medium leading-relaxed text-amber-900"></p>
+                                        </div>
+                                    </div>
+                                    <div class="pl-6">
+                                        <a href="{{ route('admin.harpa.template.download', 'donasi') }}" class="inline-flex items-center min-h-[44px] gap-1.5 font-bold text-[#063f5c] hover:underline">
+                                            <i class="fa-solid fa-download" aria-hidden="true"></i>
+                                            Unduh Template CSV Standar (9 Kolom)
+                                        </a>
+                                    </div>
+                                </div>
+
                                 <div id="harpaImportError" role="alert" class="hidden p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-rose-600 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
                                     <i class="fa-solid fa-circle-xmark text-rose-600 text-sm shrink-0" aria-hidden="true"></i>
                                     <span id="harpaImportErrorText" class="font-semibold"></span>
@@ -623,18 +639,33 @@ document.addEventListener('DOMContentLoaded', function () {
     const percentText = document.getElementById('harpaImportPercentText');
     const bar = document.getElementById('harpaImportBar');
     const subText = document.getElementById('harpaImportSubText');
+    const warnBox = document.getElementById('harpaImportWarning');
+    const warnText = document.getElementById('harpaImportWarningText');
     const errBox = document.getElementById('harpaImportError');
     const errText = document.getElementById('harpaImportErrorText');
 
-    function showError(msg) {
-        errText.textContent = msg || 'Terjadi kesalahan saat mengimpor data.';
-        errBox.classList.remove('hidden');
+    function resetSubmitState() {
         btn.disabled = false;
         btnText.textContent = 'Periksa & Masukkan Data';
     }
 
+    function showWarning(msg) {
+        progressWrap.classList.add('hidden');
+        warnText.textContent = msg || 'Struktur kolom file tidak sesuai dengan template.';
+        warnBox.classList.remove('hidden');
+        resetSubmitState();
+    }
+
+    function showError(msg) {
+        progressWrap.classList.add('hidden');
+        errText.textContent = msg || 'Terjadi kesalahan saat mengimpor data.';
+        errBox.classList.remove('hidden');
+        resetSubmitState();
+    }
+
     form.addEventListener('submit', async function (e) {
         e.preventDefault();
+        warnBox.classList.add('hidden');
         errBox.classList.add('hidden');
         progressWrap.classList.remove('hidden');
         btn.disabled = true;
@@ -667,6 +698,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
             if (!prepResp.ok || prepData.status === 'ERROR') {
                 throw new Error(prepData.message || 'Gagal memeriksa file.');
+            }
+
+            if (prepData.status === 'COLUMN_MISMATCH') {
+                showWarning(prepData.message);
+                return;
             }
 
             if (prepData.status === 'STOP' || prepData.status === 'SIAP' || prepData.status === 'SUCCESS') {

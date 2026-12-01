@@ -160,6 +160,106 @@ class HarpaDataEngineService
 
 
     /**
+     * Validasi kecocokan header file terhadap 9 kolom template donasi Harpa.
+     * Kolom wajib yang tidak ditemukan memicu early stop (COLUMN_MISMATCH);
+     * kolom opsional yang absen atau kolom tambahan asing dicatat sebagai warning non-blocking.
+     */
+    protected function validateDonationHeaders(array $headers): array
+    {
+        $headerMap = [];
+        $rawHeaders = [];
+        foreach ($headers as $idx => $name) {
+            $cleanName = trim((string) $name);
+            if ($cleanName !== '') {
+                $rawHeaders[] = $cleanName;
+            }
+            $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace(' ', '_', $cleanName)));
+            if ($key !== '' && !isset($headerMap[$key])) {
+                $headerMap[$key] = $idx;
+            }
+        }
+
+        if (empty($rawHeaders)) {
+            return [
+                'is_valid'         => false,
+                'message'          => 'Header kolom tidak ditemukan atau file kosong. Gunakan template 9 kolom standar: invoice_id, tanggal, campaign, nama, no_hp, nominal, kode_unik, status, via_bayar.',
+                'missing_required' => ['invoice_id', 'tanggal', 'campaign', 'nama', 'no_hp', 'nominal', 'status'],
+                'detected_headers' => [],
+            ];
+        }
+
+        $spec = [
+            'invoice_id' => ['required' => true,  'template_col' => true,  'aliases' => ['invoice_id', 'invoice', 'id_transaksi', 'transaksi_id']],
+            'tanggal'    => ['required' => true,  'template_col' => true,  'aliases' => ['date__time', 'date_time', 'datetime', 'date', 'tanggal', 'waktu', 'created_at']],
+            'campaign'   => ['required' => true,  'template_col' => true,  'aliases' => ['campaign', 'judul_campaign', 'program', 'judul_program']],
+            'nama'       => ['required' => true,  'template_col' => true,  'aliases' => ['name', 'nama', 'nama_lengkap', 'donatur']],
+            'no_hp'      => ['required' => true,  'template_col' => true,  'aliases' => ['phone', 'no_hp', 'telepon', 'whatsapp']],
+            'nominal'    => ['required' => true,  'template_col' => true,  'aliases' => ['amount', 'nominal', 'donasi']],
+            'kode_unik'  => ['required' => false, 'template_col' => true,  'aliases' => ['unique_code', 'kode_unik']],
+            'status'     => ['required' => true,  'template_col' => true,  'aliases' => ['status', 'payment_status']],
+            'via_bayar'  => ['required' => false, 'template_col' => true,  'aliases' => ['via_bayar', 'payment_method', 'bank']],
+            'email'      => ['required' => false, 'template_col' => false, 'aliases' => ['email', 'donor_email', 'surel']],
+        ];
+
+        $cols = [];
+        $missingRequired = [];
+        $missingOptional = [];
+        $recognizedKeys = [];
+
+        foreach ($spec as $field => $def) {
+            $matchedIdx = -1;
+            foreach ($def['aliases'] as $alias) {
+                $recognizedKeys[$alias] = true;
+                if ($matchedIdx === -1 && isset($headerMap[$alias])) {
+                    $matchedIdx = $headerMap[$alias];
+                }
+            }
+            $cols[$field] = $matchedIdx;
+
+            if ($matchedIdx === -1) {
+                if ($def['required']) {
+                    $missingRequired[] = $field;
+                } elseif ($def['template_col']) {
+                    $missingOptional[] = $field;
+                }
+            }
+        }
+
+        if (!empty($missingRequired)) {
+            $preview = implode(', ', array_slice($rawHeaders, 0, 12)) . (count($rawHeaders) > 12 ? ', ...' : '');
+            return [
+                'is_valid'         => false,
+                'message'          => 'Struktur kolom tidak sesuai template donasi. Kolom wajib tidak ditemukan: ' . implode(', ', $missingRequired) . ". Kolom yang terbaca di file: [{$preview}]. Silakan sesuaikan header dengan Template CSV.",
+                'missing_required' => $missingRequired,
+                'detected_headers' => $rawHeaders,
+            ];
+        }
+
+        $unknownHeaders = [];
+        foreach ($rawHeaders as $rawName) {
+            $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace(' ', '_', $rawName)));
+            if ($key !== '' && !isset($recognizedKeys[$key])) {
+                $unknownHeaders[] = $rawName;
+            }
+        }
+
+        $warnings = [];
+        if (!empty($missingOptional)) {
+            $warnings[] = 'Kolom opsional template tidak ada (' . implode(', ', $missingOptional) . ', diisi nilai default).';
+        }
+        if (!empty($unknownHeaders)) {
+            $extraPreview = implode(', ', array_slice($unknownHeaders, 0, 8)) . (count($unknownHeaders) > 8 ? ', ...' : '');
+            $warnings[] = "Kolom di luar template diabaikan ({$extraPreview}).";
+        }
+
+        return [
+            'is_valid' => true,
+            'cols'     => $cols,
+            'warnings' => $warnings,
+        ];
+    }
+
+    /**
      * Parsing & validasi awal baris donasi sebelum commit langsung atau dipecah ke chunk AJAX.
      */
     protected function parseAndValidateDonationRows(
@@ -169,12 +269,25 @@ class HarpaDataEngineService
         bool $commitDirectly,
         ?string $extension = null
     ): array {
-        MasterDonatur::ensureSystemDonorsExist();
         $source = strtoupper(trim($source));
         $fileData = $this->readFile($filePath, $extension);
         $headers = $fileData['headers'];
         $rows = $fileData['rows'];
         unset($fileData);
+
+        $headerCheck = $this->validateDonationHeaders($headers);
+        if (!$headerCheck['is_valid']) {
+            return [
+                'early_stop' => [
+                    'status'           => 'COLUMN_MISMATCH',
+                    'message'          => $headerCheck['message'],
+                    'missing_required' => $headerCheck['missing_required'] ?? [],
+                    'detected_headers' => $headerCheck['detected_headers'] ?? [],
+                ],
+            ];
+        }
+
+        MasterDonatur::ensureSystemDonorsExist();
 
         $existingKontrol = KontrolTarik::where('sumber', $source)
             ->where('periode', $periode)
@@ -188,12 +301,6 @@ class HarpaDataEngineService
                     'kontrol' => $existingKontrol,
                 ],
             ];
-        }
-
-        $headerMap = [];
-        foreach ($headers as $idx => $name) {
-            $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace(' ', '_', $name)));
-            $headerMap[$key] = $idx;
         }
 
         // Preload referensi ke memori agar tidak terjadi N+1 query per baris (mencegah 504 timeout)
@@ -223,16 +330,17 @@ class HarpaDataEngineService
         $firstId = null;
         $lastId = null;
 
-        $invCol = $headerMap['invoice_id'] ?? $headerMap['invoice'] ?? $headerMap['id_transaksi'] ?? $headerMap['transaksi_id'] ?? 0;
-        $phoneCol = $headerMap['phone'] ?? $headerMap['no_hp'] ?? $headerMap['telepon'] ?? $headerMap['whatsapp'] ?? 4;
-        $dateCol = $headerMap['date__time'] ?? $headerMap['date_time'] ?? $headerMap['datetime'] ?? $headerMap['date'] ?? $headerMap['tanggal'] ?? $headerMap['waktu'] ?? $headerMap['created_at'] ?? 1;
-        $campCol = $headerMap['campaign'] ?? $headerMap['judul_campaign'] ?? $headerMap['program'] ?? $headerMap['judul_program'] ?? 2;
-        $nameCol = $headerMap['name'] ?? $headerMap['nama'] ?? $headerMap['nama_lengkap'] ?? $headerMap['donatur'] ?? 3;
-        $amountCol = $headerMap['amount'] ?? $headerMap['nominal'] ?? $headerMap['donasi'] ?? 5;
-        $uniqueCol = $headerMap['unique_code'] ?? $headerMap['kode_unik'] ?? 6;
-        $statusCol = $headerMap['status'] ?? $headerMap['payment_status'] ?? 7;
-        $viaCol = $headerMap['via_bayar'] ?? $headerMap['payment_method'] ?? $headerMap['bank'] ?? 8;
-        $emailCol = $headerMap['email'] ?? $headerMap['donor_email'] ?? $headerMap['surel'] ?? -1;
+        $cols = $headerCheck['cols'];
+        $invCol = $cols['invoice_id'];
+        $phoneCol = $cols['no_hp'];
+        $dateCol = $cols['tanggal'];
+        $campCol = $cols['campaign'];
+        $nameCol = $cols['nama'];
+        $amountCol = $cols['nominal'];
+        $uniqueCol = $cols['kode_unik'];
+        $statusCol = $cols['status'];
+        $viaCol = $cols['via_bayar'];
+        $emailCol = $cols['email'];
 
         foreach ($rows as $rowIndex => $r) {
             $invId = trim((string)($r[$invCol] ?? ''));
@@ -297,7 +405,7 @@ class HarpaDataEngineService
             }
 
             $rawAmount = $r[$amountCol] ?? 0;
-            $rawUnique = $r[$uniqueCol] ?? 0;
+            $rawUnique = $uniqueCol >= 0 ? ($r[$uniqueCol] ?? 0) : 0;
             $amount = (float) preg_replace('/[^0-9.]/', '', (string)$rawAmount);
             $uniqueCode = (int) preg_replace('/[^0-9]/', '', (string)$rawUnique);
             $total = $amount + $uniqueCode;
@@ -324,7 +432,7 @@ class HarpaDataEngineService
                 'status_bayar'        => $statusBayar,
                 'channel_donasi'      => $source === 'WA' ? 'wa' : ($source === 'IM' ? 'web_im' : 'web_fh'),
                 'channel_konversi'    => $source === 'WA' ? 'everpro' : 'organik',
-                'via_bayar'           => $r[$viaCol] ?? null,
+                'via_bayar'           => $viaCol >= 0 ? ($r[$viaCol] ?? null) : null,
                 'raw_json'            => $commitDirectly ? json_encode($r) : null,
             ];
         }
@@ -342,6 +450,7 @@ class HarpaDataEngineService
             'duplicate_invoices'   => $duplicateInvoices,
             'date_errors'          => $dateErrors,
             'tanpa_nomor_count'    => $tanpaNomorCount,
+            'column_warnings'      => $headerCheck['warnings'] ?? [],
             'all_campaigns'        => $allCampaigns,
             'valid_campaign_ids'   => $validCampaignIds,
             'existing_nomor_map'   => $existingNomorMap,
@@ -640,6 +749,7 @@ class HarpaDataEngineService
                 return [
                     'status'            => 'SUCCESS',
                     'message'           => "Berhasil mengimpor {$totalParsed} transaksi {$source} periode {$periode}.",
+                    'warning'           => !empty($parsed['column_warnings']) ? ('Peringatan struktur kolom: ' . implode(' ', $parsed['column_warnings'])) : null,
                     'batch_tarik'       => $parsed['batch_tarik'],
                     'total_rows'        => $totalParsed,
                     'tanpa_nomor_count' => $parsed['tanpa_nomor_count'],
@@ -693,8 +803,9 @@ class HarpaDataEngineService
 
         if ($totalParsed === 0) {
             return [
-                'status'  => 'SUCCESS',
-                'message' => "Tidak ada baris transaksi baru untuk diimpor ({$dupCount} invoice duplikat otomatis dilewati).",
+                'status'     => 'SUCCESS',
+                'message'    => "Tidak ada baris transaksi baru untuk diimpor ({$dupCount} invoice duplikat otomatis dilewati).",
+                'warning'    => !empty($parsed['column_warnings']) ? ('Peringatan struktur kolom: ' . implode(' ', $parsed['column_warnings'])) : null,
                 'total_rows' => 0,
             ];
         }
@@ -771,6 +882,7 @@ class HarpaDataEngineService
             'valid_campaign_ids' => $validCampaignIds,
             'existing_nomor_map' => $existingNomorMap,
             'valid_donatur_ids'  => $validDonaturIds,
+            'column_warnings'    => $parsed['column_warnings'] ?? [],
         ];
         file_put_contents("{$dir}/meta.json", json_encode($meta));
 
@@ -852,12 +964,14 @@ class HarpaDataEngineService
             if ($isLast) {
                 $this->deleteDirectory($dir);
                 $dupMsg = !empty($meta['duplicate_count']) ? " ({$meta['duplicate_count']} duplikat dilewati)." : ".";
+                $colWarnings = $meta['column_warnings'] ?? [];
                 return [
                     'status'       => 'ALL_DONE',
                     'chunk_index'  => $chunkIndex,
                     'total_chunks' => (int)$meta['total_chunks'],
                     'total_rows'   => (int)$meta['total_rows'],
                     'message'      => "Berhasil mengimpor {$meta['total_rows']} transaksi {$meta['source']} periode {$meta['periode']}{$dupMsg}",
+                    'warning'      => !empty($colWarnings) ? ('Peringatan struktur kolom: ' . implode(' ', $colWarnings)) : null,
                 ];
             }
 

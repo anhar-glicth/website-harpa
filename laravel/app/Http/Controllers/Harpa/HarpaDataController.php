@@ -401,10 +401,18 @@ class HarpaDataController extends Controller
                 $file->getClientOriginalExtension()
             );
 
+            if ($res['status'] === 'COLUMN_MISMATCH') {
+                return back()->withInput()->with('warning', $res['message']);
+            }
+
             if ($res['status'] === 'SUCCESS') {
                 session()->forget('harpa_pending_import');
-                return redirect()->route('admin.harpa.import_donasi')
+                $redirect = redirect()->route('admin.harpa.import_donasi')
                     ->with('success', $res['message']);
+                if (!empty($res['warning'])) {
+                    $redirect->with('warning', $res['warning']);
+                }
+                return $redirect;
             }
 
             if ($res['status'] === 'STOP') {
@@ -454,9 +462,21 @@ class HarpaDataController extends Controller
                 2000
             );
 
+            if ($res['status'] === 'COLUMN_MISMATCH') {
+                return response()->json([
+                    'status'           => 'COLUMN_MISMATCH',
+                    'message'          => $res['message'],
+                    'missing_required' => $res['missing_required'] ?? [],
+                    'detected_headers' => $res['detected_headers'] ?? [],
+                ]);
+            }
+
             if ($res['status'] === 'SUCCESS') {
                 session()->forget('harpa_pending_import');
                 session()->flash('success', $res['message']);
+                if (!empty($res['warning'])) {
+                    session()->flash('warning', $res['warning']);
+                }
                 return response()->json([
                     'status'   => 'SUCCESS',
                     'message'  => $res['message'],
@@ -505,6 +525,9 @@ class HarpaDataController extends Controller
             if (($res['status'] ?? '') === 'ALL_DONE') {
                 session()->forget('harpa_pending_import');
                 session()->flash('success', $res['message']);
+                if (!empty($res['warning'])) {
+                    session()->flash('warning', $res['warning']);
+                }
                 $res['redirect'] = route('admin.harpa.import_donasi');
             }
 
