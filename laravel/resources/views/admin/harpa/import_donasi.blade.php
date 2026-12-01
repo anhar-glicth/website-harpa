@@ -146,7 +146,7 @@
                                     <div class="border-2 border-dashed border-slate-300 hover:border-primary-600 rounded-2xl p-6 text-center transition-colors bg-slate-50">
                                         <i class="fa-solid fa-file-excel text-3xl text-[#063f5c] mb-2" aria-hidden="true"></i>
                                         <input id="import_file" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required class="block w-full text-xs text-slate-700 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-black file:bg-primary-600 file:text-white hover:file:bg-primary-700 cursor-pointer">
-                                        <p class="text-xs text-slate-600 mt-2">Maksimal ukuran file: 20 MB. Data mentah akan disimpan apa adanya di database.</p>
+                                        <p class="text-xs text-slate-600 mt-2">Maksimal ukuran file: 50 MB (mendukung 50.000+ baris). Data mentah akan disimpan apa adanya di database.</p>
                                     </div>
                                 </div>
 

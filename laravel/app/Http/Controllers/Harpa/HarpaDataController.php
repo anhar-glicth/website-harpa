@@ -379,7 +379,7 @@ class HarpaDataController extends Controller
         @ini_set('memory_limit', '512M');
 
         $request->validate([
-            'file'            => 'required|file|max:20480',
+            'file'            => 'required|file|max:51200',
             'source'          => 'required|in:FH,IM,WA',
             'periode'         => 'required|string|regex:/^\d{4}-\d{2}$/',
             'commit_directly' => 'nullable|boolean',
@@ -463,7 +463,7 @@ class HarpaDataController extends Controller
         @ini_set('memory_limit', '512M');
 
         $request->validate([
-            'file'        => 'required|file|max:20480',
+            'file'        => 'required|file|max:51200',
             'batch_type'  => 'required|in:jumat,payday,perkenalan',
             'batch_date'  => 'required|date',
         ]);
