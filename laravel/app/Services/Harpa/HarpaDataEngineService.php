@@ -35,25 +35,37 @@ class HarpaDataEngineService
         if (in_array($ext, ['xlsx', 'xls'])) {
             $xlsxClass = 'Shuchkin\\SimpleXLSX';
             if (!class_exists($xlsxClass)) {
-                $file = base_path('vendor/shuchkin/simplexlsx/src/SimpleXLSX.php');
-                if (file_exists($file)) {
-                    require_once $file;
+                $supportFile = app_path('Support/SimpleXLSX.php');
+                $vendorFile = base_path('vendor/shuchkin/simplexlsx/src/SimpleXLSX.php');
+                if (file_exists($supportFile)) {
+                    require_once $supportFile;
+                } elseif (file_exists($vendorFile)) {
+                    require_once $vendorFile;
                 }
             }
 
-            if (class_exists($xlsxClass)) {
-                $xlsx = $xlsxClass::parse($filePath);
-                if ($xlsx) {
-                    $rows = $xlsx->rows();
-                    if (!empty($rows)) {
-                        $headers = array_shift($rows);
-                        return [
-                            'headers' => array_map('trim', (array) $headers),
-                            'rows'    => $rows,
-                        ];
-                    }
-                }
+            if (!class_exists($xlsxClass)) {
+                throw new \Exception('Komponen pembaca Excel (SimpleXLSX) tidak ditemukan di server.');
             }
+
+            $xlsx = $xlsxClass::parse($filePath);
+            if (!$xlsx) {
+                throw new \Exception('Gagal membaca file Excel: ' . ($xlsxClass::parseError() ?: 'Format file tidak valid atau rusak.'));
+            }
+
+            $rows = $xlsx->rows();
+            if (!empty($rows)) {
+                $headers = array_shift($rows);
+                return [
+                    'headers' => array_map('trim', (array) $headers),
+                    'rows'    => $rows,
+                ];
+            }
+
+            return [
+                'headers' => [],
+                'rows'    => [],
+            ];
         }
 
         // Fallback pembacaan CSV/TSV/TXT dengan deteksi delimiter otomatis
@@ -111,8 +123,9 @@ class HarpaDataEngineService
         }
 
         $str = trim((string)$dateStr);
-        // Hapus pemisah strip jam contoh "Sep 05, 2026 - 06:08" -> "Sep 05, 2026 06:08"
-        $strClean = preg_replace('/\s*-\s*/', ' ', $str);
+        // Hapus pemisah strip jam dengan spasi di kedua sisi, contoh "Sep 05, 2026 - 06:08" -> "Sep 05, 2026 06:08"
+        // (Jangan merusak tanda hubung tanggal ISO seperti "2026-09-05")
+        $strClean = preg_replace('/\s+-\s+/', ' ', $str);
 
         $formats = [
             'M d, Y H:i',
@@ -154,6 +167,9 @@ class HarpaDataEngineService
         bool $commitDirectly = false,
         ?string $extension = null
     ): array {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
         MasterDonatur::ensureSystemDonorsExist();
         $source = strtoupper(trim($source));
         $fileData = $this->readFile($filePath, $extension);
@@ -178,6 +194,23 @@ class HarpaDataEngineService
             $headerMap[$key] = $idx;
         }
 
+        // Preload referensi ke memori agar tidak terjadi N+1 query per baris (mencegah 504 timeout)
+        $existingTxRefs = TransaksiDonasi::where('sumber_data', $source)
+            ->whereNotNull('ref_asal')
+            ->pluck('ref_asal')
+            ->flip()
+            ->all();
+
+        $existingRawRefs = $source === 'WA'
+            ? RawWa::pluck('transaksi_id')->flip()->all()
+            : RawFhIm::where('sumber', $source)->pluck('invoice_id')->flip()->all();
+
+        $aliasMap = RefCampaignAlias::pluck('campaign_id', 'teks_asli')->all();
+        $allCampaigns = Campaign::select('id', 'title', 'status')->get();
+        $validCampaignIds = array_flip($allCampaigns->pluck('id')->all());
+        $existingNomorMap = MasterNomor::pluck('donatur_id', 'no_hp')->all();
+        $validDonaturIds = array_flip(MasterDonatur::pluck('donatur_id')->all());
+
         $batchTarik = strtolower($source) . '-' . $periode . '-' . date('YmdHis');
         $parsedRows = [];
         $unregisteredNumbers = [];
@@ -188,32 +221,36 @@ class HarpaDataEngineService
         $firstId = null;
         $lastId = null;
 
+        $invCol = $headerMap['invoice_id'] ?? $headerMap['invoice'] ?? $headerMap['id_transaksi'] ?? $headerMap['transaksi_id'] ?? 0;
+        $phoneCol = $headerMap['phone'] ?? $headerMap['no_hp'] ?? $headerMap['telepon'] ?? $headerMap['whatsapp'] ?? 4;
+        $dateCol = $headerMap['date__time'] ?? $headerMap['date_time'] ?? $headerMap['datetime'] ?? $headerMap['date'] ?? $headerMap['tanggal'] ?? $headerMap['waktu'] ?? $headerMap['created_at'] ?? 1;
+        $campCol = $headerMap['campaign'] ?? $headerMap['judul_campaign'] ?? $headerMap['program'] ?? $headerMap['judul_program'] ?? 2;
+        $nameCol = $headerMap['name'] ?? $headerMap['nama'] ?? $headerMap['nama_lengkap'] ?? $headerMap['donatur'] ?? 3;
+        $amountCol = $headerMap['amount'] ?? $headerMap['nominal'] ?? $headerMap['donasi'] ?? 5;
+        $uniqueCol = $headerMap['unique_code'] ?? $headerMap['kode_unik'] ?? 6;
+        $statusCol = $headerMap['status'] ?? $headerMap['payment_status'] ?? 7;
+        $viaCol = $headerMap['via_bayar'] ?? $headerMap['payment_method'] ?? $headerMap['bank'] ?? 8;
+        $emailCol = $headerMap['email'] ?? $headerMap['donor_email'] ?? $headerMap['surel'] ?? -1;
+
         foreach ($rows as $rowIndex => $r) {
             // Deteksi Invoice ID / Transaksi ID
-            $invId = $r[$headerMap['invoice_id'] ?? $headerMap['invoice'] ?? $headerMap['id_transaksi'] ?? $headerMap['transaksi_id'] ?? 0] ?? null;
-            $invId = trim((string)$invId);
-
-            if (empty($invId)) {
+            $invId = trim((string)($r[$invCol] ?? ''));
+            if ($invId === '') {
                 continue;
             }
 
             if (!$firstId) $firstId = $invId;
             $lastId = $invId;
 
-            // Cek duplikasi ID transaksi
-            if ($source === 'WA') {
-                // Cek duplikasi di transaksi_donasi maupun raw tables
-                $alreadyExists = TransaksiDonasi::where('sumber_data', $source)->where('ref_asal', $invId)->exists()
-                    || ($source === 'WA' ? RawWa::where('transaksi_id', $invId)->exists() : RawFhIm::where('sumber', $source)->where('invoice_id', $invId)->exists());
-
-                if ($alreadyExists) {
-                    $duplicateInvoices[] = $invId;
-                    continue;
-                }
+            // Cek duplikasi ID transaksi (untuk semua sumber: FH, IM, WA + duplikasi internal file)
+            if (isset($existingTxRefs[$invId]) || isset($existingRawRefs[$invId])) {
+                $duplicateInvoices[] = $invId;
+                continue;
             }
+            $existingTxRefs[$invId] = true;
 
             // Normalisasi nomor HP
-            $rawPhone = $r[$headerMap['phone'] ?? $headerMap['no_hp'] ?? $headerMap['telepon'] ?? $headerMap['whatsapp'] ?? 4] ?? '';
+            $rawPhone = (string)($r[$phoneCol] ?? '');
             $normPhone = MasterNomor::normalize($rawPhone);
             $cleanPhone = $normPhone['number'];
             $isPhoneValid = $normPhone['is_valid'];
@@ -223,7 +260,7 @@ class HarpaDataEngineService
             }
 
             // Normalisasi Tanggal
-            $rawDate = $r[$headerMap['date__time'] ?? $headerMap['date_time'] ?? $headerMap['datetime'] ?? $headerMap['date'] ?? $headerMap['tanggal'] ?? $headerMap['waktu'] ?? $headerMap['created_at'] ?? 1] ?? '';
+            $rawDate = $r[$dateCol] ?? '';
             $parsedDate = $this->parseDateString($rawDate);
             if (!$parsedDate) {
                 $dateErrors[] = [
@@ -233,51 +270,47 @@ class HarpaDataEngineService
                 ];
             }
 
-            // Normalisasi Judul Campaign
-            $rawCampaign = $r[$headerMap['campaign'] ?? $headerMap['judul_campaign'] ?? $headerMap['program'] ?? $headerMap['judul_program'] ?? 2] ?? '';
-            $rawCampaign = trim((string)$rawCampaign);
+            // Normalisasi Judul Campaign di memori
+            $rawCampaign = trim((string)($r[$campCol] ?? ''));
+            $resolvedCampaignId = $aliasMap[$rawCampaign] ?? null;
 
-            $alias = RefCampaignAlias::resolveCampaign($rawCampaign);
-            $resolvedCampaignId = $alias?->campaign_id;
-
-            // Jika belum ada alias, coba cari berdasarkan judul di tabel campaigns
-            if (!$resolvedCampaignId && !empty($rawCampaign)) {
-                $directMatch = Campaign::where('title', 'like', '%' . $rawCampaign . '%')->first();
-                if ($directMatch) {
-                    $resolvedCampaignId = $directMatch->id;
-                } else {
-                    if (!in_array($rawCampaign, $unmappedCampaigns)) {
-                        $unmappedCampaigns[] = $rawCampaign;
+            if (!$resolvedCampaignId && $rawCampaign !== '') {
+                foreach ($allCampaigns as $camp) {
+                    if (stripos($camp->title, $rawCampaign) !== false) {
+                        $resolvedCampaignId = $camp->id;
+                        break;
                     }
+                }
+                if (!$resolvedCampaignId && !in_array($rawCampaign, $unmappedCampaigns, true)) {
+                    $unmappedCampaigns[] = $rawCampaign;
                 }
             }
 
-            // Cek Kepemilikan Orang di master_nomor
+            // Cek Kepemilikan Orang di master_nomor dari peta memori
             $donaturId = null;
+            $rawName = trim((string)($r[$nameCol] ?? 'Donatur')) ?: 'Donatur';
             if ($isPhoneValid) {
-                $existingNomor = MasterNomor::find($cleanPhone);
-                if ($existingNomor) {
-                    $donaturId = $existingNomor->donatur_id;
-                } else {
-                    if (!isset($unregisteredNumbers[$cleanPhone])) {
-                        $rawName = $r[$headerMap['name'] ?? $headerMap['nama'] ?? $headerMap['nama_lengkap'] ?? $headerMap['donatur'] ?? 3] ?? 'Donatur';
-                        $unregisteredNumbers[$cleanPhone] = trim((string)$rawName);
-                    }
+                if (isset($existingNomorMap[$cleanPhone])) {
+                    $donaturId = $existingNomorMap[$cleanPhone];
+                } elseif (!isset($unregisteredNumbers[$cleanPhone])) {
+                    $unregisteredNumbers[$cleanPhone] = $rawName;
                 }
             } else {
                 $donaturId = 'TANPA-NOMOR';
             }
 
             // Nominal dan Kode Unik
-            $rawAmount = $r[$headerMap['amount'] ?? $headerMap['nominal'] ?? $headerMap['donasi'] ?? 5] ?? 0;
-            $rawUnique = $r[$headerMap['unique_code'] ?? $headerMap['kode_unik'] ?? 6] ?? 0;
+            $rawAmount = $r[$amountCol] ?? 0;
+            $rawUnique = $r[$uniqueCol] ?? 0;
             $amount = (float) preg_replace('/[^0-9.]/', '', (string)$rawAmount);
             $uniqueCode = (int) preg_replace('/[^0-9]/', '', (string)$rawUnique);
             $total = $amount + $uniqueCode;
 
             // Status bayar
-            $rawStatus = strtolower(trim((string)($r[$headerMap['status'] ?? $headerMap['payment_status'] ?? 7] ?? 'success')));
+            $rawStatus = strtolower(trim((string)($r[$statusCol] ?? 'success')));
             $statusBayar = str_contains($rawStatus, 'wait') || str_contains($rawStatus, 'pend') ? 'waiting' : 'success';
+
+            $rawEmail = $emailCol >= 0 ? ($r[$emailCol] ?? null) : null;
 
             // Data parsed row
             $parsedRows[] = [
@@ -285,7 +318,8 @@ class HarpaDataEngineService
                 'no_hp_clean'         => $cleanPhone,
                 'is_phone_valid'      => $isPhoneValid,
                 'donatur_id'          => $donaturId,
-                'nama'                => $r[$headerMap['name'] ?? $headerMap['nama'] ?? $headerMap['nama_lengkap'] ?? $headerMap['donatur'] ?? 3] ?? 'Donatur',
+                'nama'                => $rawName,
+                'email'               => $rawEmail ? trim((string)$rawEmail) : null,
                 'campaign_title_raw'  => $rawCampaign,
                 'campaign_id'         => $resolvedCampaignId,
                 'tanggal'             => $parsedDate ? $parsedDate->toDateString() : null,
@@ -296,7 +330,7 @@ class HarpaDataEngineService
                 'status_bayar'        => $statusBayar,
                 'channel_donasi'      => $source === 'WA' ? 'wa' : ($source === 'IM' ? 'web_im' : 'web_fh'),
                 'channel_konversi'    => $source === 'WA' ? 'everpro' : 'organik',
-                'via_bayar'           => $r[$headerMap['via_bayar'] ?? $headerMap['payment_method'] ?? $headerMap['bank'] ?? 8] ?? null,
+                'via_bayar'           => $r[$viaCol] ?? null,
                 'raw_row'             => $r,
             ];
         }
@@ -312,79 +346,118 @@ class HarpaDataEngineService
         if ($commitDirectly && !$hasDateErrors) {
             DB::beginTransaction();
             try {
+                $now = now();
+                $todayStr = $now->toDateString();
+
                 // 0. Pastikan placeholder donatur sistem (TANPA-NOMOR & DNR-ERR) selalu ada
                 MasterDonatur::ensureSystemDonorsExist();
+                $validDonaturIds['TANPA-NOMOR'] = true;
+                $validDonaturIds['DNR-ERR'] = true;
 
-                // 1. Daftarkan nomor-nomor baru sekaligus donatur_id baru jika belum ada
-                foreach ($unregisteredNumbers as $phone => $name) {
-                    $nextDnr = MasterDonatur::generateNextId();
-                    MasterDonatur::create([
-                        'donatur_id'     => $nextDnr,
-                        'no_hp'          => $phone,
-                        'nama_lengkap'   => $name,
-                        'is_aktif'       => true,
-                        'tgl_registrasi' => now()->toDateString(),
-                        'tgl_input'      => now(),
-                    ]);
+                // 1. Daftarkan nomor-nomor baru sekaligus donatur_id baru secara batch
+                if (!empty($unregisteredNumbers)) {
+                    $lastDonatur = MasterDonatur::where('donatur_id', 'like', 'DNR%')
+                        ->where('donatur_id', 'not like', 'DNR-%')
+                        ->orderByRaw("CAST(SUBSTRING(donatur_id, 4) AS UNSIGNED) DESC")
+                        ->first();
+                    $nextDnrNum = $lastDonatur ? ((int) substr($lastDonatur->donatur_id, 3) + 1) : 1;
 
-                    MasterNomor::create([
-                        'no_hp'        => $phone,
-                        'donatur_id'   => $nextDnr,
-                        'status_nomor' => 'aktif',
-                        'wa_aktif'     => true,
-                        'tgl_catat'    => now()->toDateString(),
-                    ]);
+                    $donaturInserts = [];
+                    $nomorInserts = [];
+
+                    foreach ($unregisteredNumbers as $phone => $name) {
+                        $nextDnr = 'DNR' . str_pad((string) $nextDnrNum++, 6, '0', STR_PAD_LEFT);
+                        $donaturInserts[] = [
+                            'donatur_id'     => $nextDnr,
+                            'no_hp'          => $phone,
+                            'nama_lengkap'   => $name,
+                            'is_aktif'       => true,
+                            'tgl_registrasi' => $todayStr,
+                            'tgl_input'      => $now,
+                            'created_at'     => $now,
+                            'updated_at'     => $now,
+                        ];
+
+                        $nomorInserts[] = [
+                            'no_hp'        => $phone,
+                            'donatur_id'   => $nextDnr,
+                            'status_nomor' => 'aktif',
+                            'wa_aktif'     => true,
+                            'tgl_catat'    => $todayStr,
+                            'created_at'   => $now,
+                            'updated_at'   => $now,
+                        ];
+
+                        $existingNomorMap[$phone] = $nextDnr;
+                        $validDonaturIds[$nextDnr] = true;
+                    }
+
+                    foreach (array_chunk($donaturInserts, 500) as $chunk) {
+                        MasterDonatur::insert($chunk);
+                    }
+                    foreach (array_chunk($nomorInserts, 500) as $chunk) {
+                        MasterNomor::insert($chunk);
+                    }
                 }
 
-                // 2. Simpan Data Mentah (raw_)
+                // 2. Siapkan batch insert Data Mentah (raw_), TransaksiDonasi, dan Web Sync
+                $txPrefix = $source . '-';
+                $lastTx = TransaksiDonasi::where('donasi_id', 'like', $txPrefix . '%')
+                    ->orderByRaw("CAST(SUBSTRING(donasi_id, " . (strlen($txPrefix) + 1) . ") AS UNSIGNED) DESC")
+                    ->first();
+                $nextTxNum = $lastTx ? ((int) substr($lastTx->donasi_id, strlen($txPrefix)) + 1) : 1;
+
+                $rawInserts = [];
+                $transaksiInserts = [];
+                $webSyncRows = [];
+
                 foreach ($parsedRows as $p) {
+                    $encodedRaw = json_encode($p['raw_row']);
                     if ($source === 'WA') {
-                        RawWa::create([
+                        $rawInserts[] = [
                             'transaksi_id' => $p['ref_asal'],
-                            'data_json'    => $p['raw_row'],
+                            'data_json'    => $encodedRaw,
                             'batch_tarik'  => $batchTarik,
-                            'tgl_tempel'   => now(),
-                        ]);
+                            'tgl_tempel'   => $now,
+                            'created_at'   => $now,
+                            'updated_at'   => $now,
+                        ];
                     } else {
-                        RawFhIm::create([
+                        $rawInserts[] = [
                             'sumber'      => $source,
                             'invoice_id'  => $p['ref_asal'],
-                            'data_json'   => $p['raw_row'],
+                            'data_json'   => $encodedRaw,
                             'batch_tarik' => $batchTarik,
-                            'tgl_tempel'  => now(),
-                        ]);
+                            'tgl_tempel'  => $now,
+                            'created_at'  => $now,
+                            'updated_at'  => $now,
+                        ];
                     }
 
-                    // Tentukan donatur_id final
                     $finalDonaturId = $p['donatur_id'];
                     if (!$finalDonaturId || $finalDonaturId === 'PENDING') {
-                        $nm = MasterNomor::find($p['no_hp_clean']);
-                        $finalDonaturId = $nm ? $nm->donatur_id : ($p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR');
+                        $finalDonaturId = ($p['no_hp_clean'] && isset($existingNomorMap[$p['no_hp_clean']]))
+                            ? $existingNomorMap[$p['no_hp_clean']]
+                            : ($p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR');
                     }
 
-                    // Keamanan integritas Foreign Key: Pastikan donatur_id ada di master_donatur
-                    if (!MasterDonatur::where('donatur_id', $finalDonaturId)->exists()) {
+                    if (!isset($validDonaturIds[$finalDonaturId])) {
                         $finalDonaturId = $p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR';
                     }
 
-                    // Keamanan integritas Foreign Key: Pastikan campaign_id valid jika terisi
-                    $campaignId = $p['campaign_id'];
-                    if ($campaignId && !Campaign::where('id', $campaignId)->exists()) {
-                        $campaignId = null;
-                    }
+                    $campaignId = ($p['campaign_id'] && isset($validCampaignIds[$p['campaign_id']])) ? $p['campaign_id'] : null;
+                    $donasiId = $txPrefix . str_pad((string) $nextTxNum++, 6, '0', STR_PAD_LEFT);
+                    $txDate = $p['tanggal'] ?: $todayStr;
+                    $txTime = $p['jam'] ?: $now->toTimeString();
 
-                    // Generate donasi_id
-                    $donasiId = TransaksiDonasi::generateNextId($source);
-
-                    // Simpan transaksi
-                    TransaksiDonasi::create([
+                    $transaksiInserts[] = [
                         'donasi_id'          => $donasiId,
                         'donatur_id'         => $finalDonaturId,
                         'no_hp_input'        => $p['no_hp_clean'],
                         'campaign_id'        => $campaignId,
                         'campaign_title_raw' => $p['campaign_title_raw'],
-                        'tanggal'            => $p['tanggal'] ?: now()->toDateString(),
-                        'jam'                => $p['jam'] ?: now()->toTimeString(),
+                        'tanggal'            => $txDate,
+                        'jam'                => $txTime,
                         'nominal'            => $p['nominal'],
                         'kode_unik'          => $p['kode_unik'],
                         'total'              => $p['total'],
@@ -395,36 +468,51 @@ class HarpaDataEngineService
                         'sumber_data'        => $source,
                         'ref_asal'           => $p['ref_asal'],
                         'batch_tarik'        => $batchTarik,
-                        'tgl_input'          => now(),
-                    ]);
+                        'tgl_input'          => $now,
+                        'created_at'         => $now,
+                        'updated_at'         => $now,
+                    ];
 
-                    // Hubungkan otomatis ke User (List Donatur) & tabel donations
-                    try {
-                        $rawEmail = $p['raw_row'][$headerMap['email'] ?? $headerMap['donor_email'] ?? $headerMap['surel'] ?? -1] ?? null;
-                        $this->syncHarpaRecordToWeb(
-                            name: (string)($p['nama'] ?? 'Donatur'),
-                            phone: (string)($p['no_hp_clean'] ?? ''),
-                            email: $rawEmail ? trim((string)$rawEmail) : null,
-                            campaignId: $p['campaign_id'],
-                            amount: (float)$p['nominal'],
-                            tanggal: $p['tanggal'] ?: now()->toDateString(),
-                            jam: $p['jam'] ?: now()->toTimeString(),
-                            viaBayar: $p['via_bayar'] ?: 'Transfer Bank',
-                            statusBayar: $p['status_bayar'] ?: 'success',
-                            source: $source,
-                            donasiId: $donasiId,
-                            donaturId: $finalDonaturId
-                        );
-                    } catch (\Throwable $syncErr) {
-                        Log::warning("Gagal sinkron baris ke List Donatur: " . $syncErr->getMessage());
+                    $webSyncRows[] = [
+                        'name'        => $p['nama'],
+                        'phone'       => (string)($p['no_hp_clean'] ?? ''),
+                        'email'       => $p['email'],
+                        'campaign_id' => $campaignId,
+                        'amount'      => (float)$p['nominal'],
+                        'tanggal'     => $txDate,
+                        'jam'         => $txTime,
+                        'via_bayar'   => $p['via_bayar'] ?: 'Transfer Bank',
+                        'status_bayar'=> $p['status_bayar'] ?: 'success',
+                        'source'      => $source,
+                        'donasi_id'   => $donasiId,
+                        'donatur_id'  => $finalDonaturId,
+                    ];
+                }
+
+                foreach (array_chunk($rawInserts, 500) as $chunk) {
+                    if ($source === 'WA') {
+                        RawWa::insert($chunk);
+                    } else {
+                        RawFhIm::insert($chunk);
                     }
+                }
+
+                foreach (array_chunk($transaksiInserts, 500) as $chunk) {
+                    TransaksiDonasi::insert($chunk);
+                }
+
+                // Hubungkan otomatis ke User (List Donatur) & tabel donations secara batch
+                try {
+                    $this->syncHarpaBatchToWeb($webSyncRows, $allCampaigns);
+                } catch (\Throwable $syncErr) {
+                    Log::warning("Gagal sinkron batch ke List Donatur: " . $syncErr->getMessage());
                 }
 
                 // 3. Catat Kontrol Tarik
                 KontrolTarik::updateOrCreate(
                     ['sumber' => $source, 'periode' => $periode],
                     [
-                        'tgl_tarik'    => now(),
+                        'tgl_tarik'    => $now,
                         'jml_baris'    => count($parsedRows),
                         'id_pertama'   => $firstId,
                         'id_terakhir'  => $lastId,
@@ -453,7 +541,7 @@ class HarpaDataEngineService
             }
         }
 
-        // Return status gerbang berhenti untuk tampilan Papan Kerja
+        // Return status gerbang berhenti untuk tampilan Papan Kerja (tanpa menyimpan parsed_rows raksasa ke session)
         return [
             'status'                => $isReady ? 'SIAP' : 'STOP',
             'sumber'                => $source,
@@ -466,7 +554,6 @@ class HarpaDataEngineService
             'unmapped_campaigns'    => $unmappedCampaigns,
             'unregistered_numbers'  => $unregisteredNumbers,
             'tanpa_nomor_count'     => $tanpaNomorCount,
-            'parsed_rows'           => $parsedRows,
         ];
     }
 
@@ -479,6 +566,9 @@ class HarpaDataEngineService
         string $userName,
         ?string $extension = null
     ): array {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
         $fileData = $this->readFile($filePath, $extension);
         $headers = $fileData['headers'];
         $rows = $fileData['rows'];
@@ -489,23 +579,48 @@ class HarpaDataEngineService
             $headerMap[$key] = $idx;
         }
 
+        $numCol = $headerMap['receiver_number'] ?? $headerMap['receiver'] ?? $headerMap['no_hp'] ?? 0;
+        $bcCol = $headerMap['broadcast_id'] ?? $headerMap['broadcast'] ?? $headerMap['id_broadcast'] ?? 1;
+        $msgCol = $headerMap['message_id'] ?? $headerMap['id_pesan'] ?? 2;
+        $stCol = $headerMap['status'] ?? $headerMap['delivery_status'] ?? 3;
+        $tsCol = $headerMap['timestamp'] ?? $headerMap['time'] ?? $headerMap['waktu'] ?? 4;
+
+        // Kumpulkan daftar broadcast_id di file agar pengecekan duplikat cukup 1 query
+        $broadcastIdsInFile = [];
+        foreach ($rows as $r) {
+            $bid = trim((string)($r[$bcCol] ?? ''));
+            if ($bid !== '') {
+                $broadcastIdsInFile[$bid] = true;
+            }
+        }
+
+        $existingBlastKeys = [];
+        foreach (array_chunk(array_keys($broadcastIdsInFile), 200) as $bidChunk) {
+            foreach (RawBlast::select('receiver_number', 'broadcast_id')->whereIn('broadcast_id', $bidChunk)->get() as $eb) {
+                $existingBlastKeys[$eb->receiver_number . '|' . $eb->broadcast_id] = true;
+            }
+        }
+
         $importedCount = 0;
         $duplicateCount = 0;
         $invalidNumbersCount = 0;
         $statusCounts = ['READ' => 0, 'DELIVERED' => 0, 'SUCCESS' => 0, 'FAILED' => 0, 'LAINNYA' => 0];
         $uniqueNumbers = [];
+        $now = now();
+        $blastInserts = [];
+        $perkenalanUpserts = [];
 
         DB::beginTransaction();
         try {
             foreach ($rows as $r) {
-                $rawNumber = $r[$headerMap['receiver_number'] ?? $headerMap['receiver'] ?? $headerMap['no_hp'] ?? 0] ?? '';
-                $broadcastId = $r[$headerMap['broadcast_id'] ?? $headerMap['broadcast'] ?? $headerMap['id_broadcast'] ?? 1] ?? '';
-                $messageId = $r[$headerMap['message_id'] ?? $headerMap['id_pesan'] ?? 2] ?? null;
-                $rawStatus = $r[$headerMap['status'] ?? $headerMap['delivery_status'] ?? 3] ?? '';
-                $rawTimestamp = $r[$headerMap['timestamp'] ?? $headerMap['time'] ?? $headerMap['waktu'] ?? 4] ?? null;
+                $rawNumber = (string)($r[$numCol] ?? '');
+                $broadcastId = trim((string)($r[$bcCol] ?? ''));
+                $messageId = $r[$msgCol] ?? null;
+                $rawStatus = $r[$stCol] ?? '';
+                $rawTimestamp = $r[$tsCol] ?? null;
 
                 $normPhone = MasterNomor::normalize($rawNumber);
-                $cleanNumber = $normPhone['number'] ?: preg_replace('/[^0-9]/', '', (string)$rawNumber);
+                $cleanNumber = $normPhone['number'] ?: preg_replace('/[^0-9]/', '', $rawNumber);
 
                 if (!str_starts_with($cleanNumber, '62')) {
                     $invalidNumbersCount++;
@@ -516,44 +631,54 @@ class HarpaDataEngineService
                 }
 
                 // Tolak duplikat kunci unik: receiver_number + broadcast_id
-                $exists = RawBlast::where('receiver_number', $cleanNumber)
-                    ->where('broadcast_id', $broadcastId)
-                    ->exists();
-
-                if ($exists) {
+                $compositeKey = $cleanNumber . '|' . $broadcastId;
+                if (isset($existingBlastKeys[$compositeKey])) {
                     $duplicateCount++;
                     continue;
                 }
+                $existingBlastKeys[$compositeKey] = true;
 
                 $statusNorm = RawBlast::normalizeStatus($rawStatus);
                 $statusCounts[$statusNorm] = ($statusCounts[$statusNorm] ?? 0) + 1;
                 $uniqueNumbers[$cleanNumber] = true;
 
-                $dt = $this->parseDateString($rawTimestamp) ?: now();
+                $dt = $this->parseDateString($rawTimestamp) ?: $now;
 
-                RawBlast::create([
+                $blastInserts[] = [
                     'receiver_number' => $cleanNumber,
-                    'broadcast_id'    => (string)$broadcastId,
+                    'broadcast_id'    => $broadcastId,
                     'message_id'      => $messageId,
                     'status'          => $statusNorm,
                     'timestamp_blast' => $dt,
                     'batch_tarik'     => $batchLabel,
-                    'raw_json'        => $r,
-                ]);
+                    'raw_json'        => json_encode($r),
+                    'created_at'      => $now,
+                    'updated_at'      => $now,
+                ];
 
                 // Jika jenis broadcast adalah 'perkenalan' dan bukan FAILED -> catat ke ref_perkenalan_terkirim
                 if (str_starts_with($batchLabel, 'perkenalan') && $statusNorm !== 'FAILED') {
-                    RefPerkenalanTerkirim::updateOrCreate(
-                        ['no_hp' => $cleanNumber],
-                        [
-                            'tgl_dikirim'  => $dt->toDateString(),
-                            'broadcast_id' => (string)$broadcastId,
-                            'catatan'      => "Dikenalkan lewat {$batchLabel}",
-                        ]
-                    );
+                    $perkenalanUpserts[$cleanNumber] = [
+                        'no_hp'        => $cleanNumber,
+                        'tgl_dikirim'  => $dt->toDateString(),
+                        'broadcast_id' => $broadcastId,
+                        'catatan'      => "Dikenalkan lewat {$batchLabel}",
+                        'created_at'   => $now,
+                        'updated_at'   => $now,
+                    ];
                 }
 
                 $importedCount++;
+            }
+
+            foreach (array_chunk($blastInserts, 500) as $chunk) {
+                RawBlast::insert($chunk);
+            }
+
+            if (!empty($perkenalanUpserts)) {
+                foreach (array_chunk(array_values($perkenalanUpserts), 500) as $chunk) {
+                    RefPerkenalanTerkirim::upsert($chunk, ['no_hp'], ['tgl_dikirim', 'broadcast_id', 'catatan', 'updated_at']);
+                }
             }
 
             // Catat ke Kontrol Blast
@@ -1641,6 +1766,223 @@ class HarpaDataEngineService
             'total_read'       => $totalReadAll,
             'read_rate'        => $readRate,
         ];
+    }
+
+    /**
+     * Sinkronisasi batch donatur & transaksi ke tabel users & donations tanpa N+1 query atau bcrypt per baris.
+     */
+    public function syncHarpaBatchToWeb(array $rows, $allCampaigns): void
+    {
+        if (empty($rows)) {
+            return;
+        }
+
+        $now = now();
+        $defaultCampaignId = $allCampaigns->firstWhere('status', 'approved')?->id ?? $allCampaigns->first()?->id;
+
+        // Preload semua user donatur ke peta memori
+        $usersByPhone = [];
+        $usersByEmail = [];
+        $existingUsers = User::select('id', 'name', 'phone', 'email')->where('role', 'user')->get();
+        foreach ($existingUsers as $u) {
+            if (!empty($u->phone)) {
+                $usersByPhone[$u->phone] = $u;
+                if (str_starts_with($u->phone, '62')) {
+                    $usersByPhone['0' . substr($u->phone, 2)] = $u;
+                } elseif (str_starts_with($u->phone, '0')) {
+                    $usersByPhone['62' . substr($u->phone, 1)] = $u;
+                }
+            }
+            if (!empty($u->email)) {
+                $usersByEmail[strtolower($u->email)] = $u;
+            }
+        }
+
+        $takenEmails = [];
+        foreach (User::whereNotNull('email')->pluck('email') as $em) {
+            $takenEmails[strtolower($em)] = true;
+        }
+
+        // Hitung hash bcrypt SATU KALI saja di luar loop
+        $placeholderHash = bcrypt(Str::random(24));
+
+        $pendingNewUsers = [];
+        $preparedRows = [];
+
+        foreach ($rows as $row) {
+            $rawPhone = (string)($row['phone'] ?? '');
+            $cleanPhone = null;
+            if ($rawPhone !== '') {
+                $norm = MasterNomor::normalize($rawPhone);
+                $cleanPhone = $norm['number'];
+                if (!$cleanPhone && preg_match('/^[0-9]+$/', $rawPhone)) {
+                    $cleanPhone = $rawPhone;
+                    if (str_starts_with($cleanPhone, '0')) {
+                        $cleanPhone = '62' . substr($cleanPhone, 1);
+                    } elseif (str_starts_with($cleanPhone, '8')) {
+                        $cleanPhone = '62' . $cleanPhone;
+                    }
+                }
+            }
+
+            $rawEmail = $row['email'] ?? null;
+            $cleanEmail = !empty($rawEmail) && filter_var(trim((string)$rawEmail), FILTER_VALIDATE_EMAIL)
+                ? strtolower(trim((string)$rawEmail))
+                : null;
+
+            $rawName = (string)($row['name'] ?? 'Donatur');
+            $cleanName = !empty($rawName) && !in_array(strtoupper(trim($rawName)), ['TOTAL', 'NO', 'NAMA', 'DONATUR'])
+                ? trim($rawName)
+                : 'Donatur';
+
+            $user = null;
+            if ($cleanPhone && isset($usersByPhone[$cleanPhone])) {
+                $user = $usersByPhone[$cleanPhone];
+            } elseif ($cleanPhone && str_starts_with($cleanPhone, '62') && isset($usersByPhone['0' . substr($cleanPhone, 2)])) {
+                $user = $usersByPhone['0' . substr($cleanPhone, 2)];
+            } elseif ($cleanEmail && isset($usersByEmail[$cleanEmail])) {
+                $user = $usersByEmail[$cleanEmail];
+            }
+
+            $pendingEmail = null;
+            $resolvedName = $cleanName;
+            if ($user) {
+                if ((empty($user->name) || $user->name === 'Donatur') && $cleanName !== 'Donatur') {
+                    $user->name = $cleanName;
+                }
+                if (empty($user->phone) && $cleanPhone) {
+                    $user->phone = $cleanPhone;
+                }
+                if (empty($user->email) && $cleanEmail) {
+                    $user->email = $cleanEmail;
+                }
+                if ($user->isDirty()) {
+                    $user->save();
+                }
+                $resolvedName = $user->name;
+            } else {
+                $pendingKey = $cleanPhone ?: ($cleanEmail ?: 'anon:' . ($row['donatur_id'] ?: $row['donasi_id']));
+                if (!isset($pendingNewUsers[$pendingKey])) {
+                    $safeEmail = $cleanEmail;
+                    if (!$safeEmail || isset($takenEmails[$safeEmail])) {
+                        $baseSeed = $cleanPhone ?: ($row['donatur_id'] ? strtolower($row['donatur_id']) : Str::random(8));
+                        $safeEmail = 'donor_' . $baseSeed . '@donor.harpa.id';
+                        while (isset($takenEmails[$safeEmail])) {
+                            $safeEmail = 'donor_' . $baseSeed . '_' . rand(100, 999) . '@donor.harpa.id';
+                        }
+                    }
+                    $takenEmails[$safeEmail] = true;
+
+                    $createdAt = $now;
+                    if (!empty($row['tanggal'])) {
+                        try {
+                            $createdAt = Carbon::parse($row['tanggal']);
+                        } catch (\Throwable $e) {
+                            $createdAt = $now;
+                        }
+                    }
+
+                    $pendingNewUsers[$pendingKey] = [
+                        'name'        => $cleanName,
+                        'phone'       => $cleanPhone ?: null,
+                        'email'       => $safeEmail,
+                        'password'    => $placeholderHash,
+                        'role'        => 'user',
+                        'segment'     => 'Recent Donors',
+                        'source_info' => 'Sistem Data Harpa (' . ($row['source'] ?? 'HARPA') . ')',
+                        'created_at'  => $createdAt,
+                        'updated_at'  => $now,
+                    ];
+                }
+                $pendingEmail = $pendingNewUsers[$pendingKey]['email'];
+                $resolvedName = $pendingNewUsers[$pendingKey]['name'];
+            }
+
+            $preparedRows[] = [
+                'row'           => $row,
+                'user_id'       => $user?->id,
+                'pending_email' => $pendingEmail,
+                'donor_name'    => $resolvedName,
+                'clean_phone'   => $cleanPhone,
+                'clean_email'   => $cleanEmail,
+            ];
+        }
+
+        // Batch insert user baru + petakan ID hasil insert
+        $newUserIdsByEmail = [];
+        if (!empty($pendingNewUsers)) {
+            $newUserValues = array_values($pendingNewUsers);
+            foreach (array_chunk($newUserValues, 500) as $chunk) {
+                User::insert($chunk);
+            }
+            $insertedEmails = array_column($newUserValues, 'email');
+            foreach (array_chunk($insertedEmails, 500) as $emailChunk) {
+                foreach (User::whereIn('email', $emailChunk)->pluck('id', 'email') as $em => $uid) {
+                    $newUserIdsByEmail[strtolower($em)] = $uid;
+                }
+            }
+        }
+
+        if (!$defaultCampaignId) {
+            return;
+        }
+
+        // Batch insert donations (hanya yang belum ada transaction_id-nya)
+        $allDonasiIds = array_values(array_filter(array_column(array_column($preparedRows, 'row'), 'donasi_id')));
+        $existingDonationTxIds = [];
+        foreach (array_chunk($allDonasiIds, 500) as $idChunk) {
+            foreach (Donation::whereIn('transaction_id', $idChunk)->pluck('transaction_id') as $tid) {
+                $existingDonationTxIds[$tid] = true;
+            }
+        }
+
+        $donationInserts = [];
+        foreach ($preparedRows as $item) {
+            $r = $item['row'];
+            $amount = (float)($r['amount'] ?? 0);
+            $donasiId = $r['donasi_id'] ?? null;
+            if ($amount <= 0 || !$donasiId || isset($existingDonationTxIds[$donasiId])) {
+                continue;
+            }
+            $existingDonationTxIds[$donasiId] = true;
+
+            $userId = $item['user_id'] ?? ($item['pending_email'] ? ($newUserIdsByEmail[strtolower($item['pending_email'])] ?? null) : null);
+            $targetCampaignId = $r['campaign_id'] ?: $defaultCampaignId;
+
+            $donationDateTime = $now;
+            if (!empty($r['tanggal'])) {
+                try {
+                    $donationDateTime = Carbon::parse($r['tanggal'] . ' ' . ($r['jam'] ?: '00:00:00'));
+                } catch (\Throwable $e) {
+                    $donationDateTime = $now;
+                }
+            }
+
+            $statusRaw = strtolower((string)($r['status_bayar'] ?? 'success'));
+            $paymentStatus = in_array($statusRaw, ['waiting', 'pending', '0', 'menunggu']) ? 'Pending' : 'Success';
+            $donaturId = $r['donatur_id'] ?? null;
+            $source = $r['source'] ?? 'HARPA';
+
+            $donationInserts[] = [
+                'campaign_id'    => $targetCampaignId,
+                'user_id'        => $userId,
+                'donor_name'     => $item['donor_name'],
+                'donor_phone'    => $item['clean_phone'],
+                'donor_email'    => $item['clean_email'],
+                'amount'         => $amount,
+                'payment_status' => $paymentStatus,
+                'payment_method' => $r['via_bayar'] ?: 'Transfer Bank',
+                'donation_date'  => $donationDateTime,
+                'transaction_id' => $donasiId,
+                'notes'          => "Impor Data Harpa ({$source})" . ($donaturId ? " [{$donaturId}]" : ""),
+                'created_at'     => $now,
+                'updated_at'     => $now,
+            ];
+        }
+
+        foreach (array_chunk($donationInserts, 500) as $chunk) {
+            Donation::insert($chunk);
+        }
     }
 
     /**

@@ -375,6 +375,9 @@ class HarpaDataController extends Controller
      */
     public function importDonationsSubmit(Request $request)
     {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
         $request->validate([
             'file'            => 'required|file|max:20480',
             'source'          => 'required|in:FH,IM,WA',
@@ -388,28 +391,35 @@ class HarpaDataController extends Controller
         $userName = Auth::user()->name;
         $commitDirectly = (bool) $request->commit_directly;
 
-        $res = $this->engine->processDonationImport(
-            $file->getRealPath(),
-            $source,
-            $periode,
-            $userName,
-            $commitDirectly,
-            $file->getClientOriginalExtension()
-        );
+        try {
+            $res = $this->engine->processDonationImport(
+                $file->getRealPath(),
+                $source,
+                $periode,
+                $userName,
+                $commitDirectly,
+                $file->getClientOriginalExtension()
+            );
 
-        if ($res['status'] === 'SUCCESS') {
-            session()->forget('harpa_pending_import');
-            return redirect()->route('admin.harpa.import_donasi')
-                ->with('success', $res['message']);
+            if ($res['status'] === 'SUCCESS') {
+                session()->forget('harpa_pending_import');
+                return redirect()->route('admin.harpa.import_donasi')
+                    ->with('success', $res['message']);
+            }
+
+            if ($res['status'] === 'STOP') {
+                session(['harpa_pending_import' => $res]);
+                return redirect()->route('admin.harpa.papan_kerja')
+                    ->with('warning', "Proses impor tertahan di Gerbang Berhenti (Papan Kerja): " . ($res['message'] ?? 'Terdapat nomor baru atau judul campaign yang belum dipetakan.'));
+            }
+
+            return back()->with('error', $res['message'] ?? 'Terjadi kesalahan saat memproses data.');
+        } catch (\Throwable $e) {
+            Log::error('Harpa Import Donasi Error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+            return back()->with('error', 'Gagal memproses file impor: ' . $e->getMessage());
         }
-
-        if ($res['status'] === 'STOP') {
-            session(['harpa_pending_import' => $res]);
-            return redirect()->route('admin.harpa.papan_kerja')
-                ->with('warning', "Proses impor tertahan di Gerbang Berhenti (Papan Kerja): " . ($res['message'] ?? 'Terdapat nomor baru atau judul campaign yang belum dipetakan.'));
-        }
-
-        return back()->with('error', $res['message'] ?? 'Terjadi kesalahan saat memproses data.');
     }
 
     /**
@@ -449,6 +459,9 @@ class HarpaDataController extends Controller
      */
     public function importBlastSubmit(Request $request)
     {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
         $request->validate([
             'file'        => 'required|file|max:20480',
             'batch_type'  => 'required|in:jumat,payday,perkenalan',
@@ -459,19 +472,24 @@ class HarpaDataController extends Controller
         $file = $request->file('file');
         $userName = Auth::user()->name;
 
-        $res = $this->engine->processBlastImport(
-            $file->getRealPath(),
-            $batchLabel,
-            $userName,
-            $file->getClientOriginalExtension()
-        );
+        try {
+            $res = $this->engine->processBlastImport(
+                $file->getRealPath(),
+                $batchLabel,
+                $userName,
+                $file->getClientOriginalExtension()
+            );
 
-        if ($res['status'] === 'SUCCESS') {
-            return redirect()->route('admin.harpa.blast_history')
-                ->with('success', $res['message']);
+            if ($res['status'] === 'SUCCESS') {
+                return redirect()->route('admin.harpa.blast_history')
+                    ->with('success', $res['message']);
+            }
+
+            return back()->with('error', $res['message'] ?? 'Gagal memproses data blast.');
+        } catch (\Throwable $e) {
+            Log::error('Harpa Import Blast Error: ' . $e->getMessage());
+            return back()->with('error', 'Gagal memproses file blast: ' . $e->getMessage());
         }
-
-        return back()->with('error', $res['message'] ?? 'Gagal memproses data blast.');
     }
 
     /**
