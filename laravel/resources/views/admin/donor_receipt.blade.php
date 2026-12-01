@@ -458,32 +458,12 @@
 
             {{-- 1. HEADER ROW (3 GROUPS: LOGOS, TITLE, KWITANSI NUMBER) --}}
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%;">
-                {{-- Col 1 & 2: Diselenggarakan Oleh + Program --}}
-                <div style="display: flex; align-items: center; gap: 16px;">
+                {{-- Col 1: Diselenggarakan Oleh (Logo Indonesia Madani) --}}
+                <div style="display: flex; align-items: center;">
                     <div>
                         <span style="display: block; font-size: 9px; font-weight: 700; letter-spacing: 0.05em; color: #64748b; text-transform: uppercase;">DISELENGGARAKAN OLEH</span>
                         <div style="display: flex; align-items: center; margin-top: 4px;">
                             <img :src="receiptLogo" onerror="this.onerror=null; this.src='{{ asset('images/logo.png') }}';" style="height: 42px; width: auto; max-width: 140px; object-fit: contain;" alt="Indonesia Madani">
-                        </div>
-                    </div>
-
-                    <div style="width: 1px; height: 36px; background-color: #cbd5e1;"></div>
-
-                    <div>
-                        <span style="display: block; font-size: 9px; font-weight: 700; letter-spacing: 0.05em; color: #64748b; text-transform: uppercase;">PROGRAM</span>
-                        <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px;">
-                            <svg style="width: 34px; height: 34px; flex-shrink: 0;" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <circle cx="50" cy="50" r="46" fill="#0b5563" stroke="#f7ad1a" stroke-width="3"/>
-                                <circle cx="50" cy="50" r="14" fill="#063f5c" stroke="#f7ad1a" stroke-width="2.5"/>
-                                <g stroke="#ffffff" stroke-width="3.5" stroke-linecap="round">
-                                    <path d="M50 14 V32 M50 68 V86 M14 50 H32 M68 50 H86" />
-                                    <path d="M24 24 L38 38 M62 62 L76 76 M76 24 L62 38 M38 62 L24 76" stroke="#f7ad1a" stroke-width="2.5"/>
-                                </g>
-                            </svg>
-                            <div style="line-height: 1.15;">
-                                <span style="display: block; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 13px; color: #063f5c;">Harapan</span>
-                                <span style="display: block; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 13px; color: #063f5c;">Palestina</span>
-                            </div>
                         </div>
                     </div>
                 </div>
