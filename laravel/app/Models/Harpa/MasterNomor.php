@@ -60,8 +60,31 @@ class MasterNomor extends Model
      */
     public static function normalize(string $rawNumber): array
     {
-        // 0. Deteksi format ilmiah Excel (contoh: 6.28789E+12 atau 6,28789E+12)
-        if (preg_match('/[0-9]+[.,]?[0-9]*[eE]\+?[0-9]+/i', (string)$rawNumber)) {
+        $trimmed = trim((string) $rawNumber);
+
+        // 0. Tangani format ilmiah Excel (contoh: 6.28123456789E+12 atau 6,28789E+12):
+        //    - Pulihkan otomatis jika seluruh digit signifikan masih utuh (tidak terpotong Excel).
+        //    - Tetap tolak jika digit belakang sudah terpotong/hilang (misal 6.28E+12 atau 6.28789E+12).
+        $sciError = false;
+        if (strpbrk($trimmed, 'eE') !== false) {
+            if (preg_match('/^\+?\s*([0-9]+)(?:[.,]([0-9]+))?[eE]([+-]?[0-9]+)$/', $trimmed, $sci)) {
+                $intPart           = $sci[1];
+                $fracPart          = $sci[2] ?? '';
+                $exp               = (int) $sci[3];
+                $padZeros          = $exp - strlen($fracPart);
+                $significantDigits = strlen(ltrim($intPart . $fracPart, '0'));
+
+                if ($exp >= 0 && $exp <= 18 && $padZeros >= 0 && $padZeros <= 2 && $significantDigits >= 9) {
+                    $trimmed = ltrim($intPart . $fracPart . str_repeat('0', $padZeros), '0');
+                } else {
+                    $sciError = true;
+                }
+            } elseif (preg_match('/[0-9]+[.,]?[0-9]*[eE][+-]?[0-9]+/i', $trimmed)) {
+                $sciError = true;
+            }
+        }
+
+        if ($sciError) {
             return [
                 'is_valid' => false,
                 'number'   => null,
@@ -70,7 +93,7 @@ class MasterNomor extends Model
         }
 
         // 1. Bersihkan karakter selain angka
-        $clean = preg_replace('/[^0-9]/', '', (string)$rawNumber);
+        $clean = preg_replace('/[^0-9]/', '', $trimmed);
 
         if (empty($clean)) {
             return [
