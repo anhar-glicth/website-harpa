@@ -3391,9 +3391,11 @@ class AdminController extends Controller
         ]);
     }
 
-    private function buildTransactionsQuery(Request $request)
+    private function buildTransactionsQuery(Request $request, bool $withRelations = true)
     {
-        $query = Donation::with(['user.office', 'campaign.group', 'paymentVia', 'collector']);
+        $query = $withRelations
+            ? Donation::with(['user.office', 'campaign.group', 'paymentVia', 'collector'])
+            : Donation::query();
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -3661,6 +3663,130 @@ class AdminController extends Controller
             DB::rollBack();
             \Illuminate\Support\Facades\Log::error("Gagal menghapus transaksi {$id}: " . $e->getMessage());
             return redirect()->back()->with('error', 'Gagal menghapus data transaksi: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Hapus transaksi donasi secara massal (terpilih atau sesuai filter), khusus Super Admin.
+     */
+    public function bulkDeleteTransactions(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user || !$user->isAdmin()) {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Akses ditolak: Hanya Super Admin yang berhak menghapus transaksi secara massal.',
+            ], 403);
+        }
+
+        $request->validate([
+            'mode'         => 'required|in:selected,filtered',
+            'ids'          => 'nullable|array',
+            'ids.*'        => 'integer|min:1',
+            'confirm_text' => 'nullable|string',
+        ]);
+
+        @set_time_limit(180);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
+        $engine = app(\App\Services\Harpa\HarpaDataEngineService::class);
+        $mode = $request->input('mode');
+
+        try {
+            if ($mode === 'selected') {
+                $ids = array_values(array_unique(array_filter(array_map('intval', $request->input('ids', [])))));
+                if (empty($ids)) {
+                    return response()->json([
+                        'status'  => 'ERROR',
+                        'message' => 'Pilih minimal 1 transaksi untuk dihapus.',
+                    ], 422);
+                }
+
+                $deletedTotal = 0;
+                DB::beginTransaction();
+                foreach (array_chunk($ids, 500) as $idChunk) {
+                    $rows = Donation::whereIn('id', $idChunk)->select('id', 'transaction_id')->get();
+                    if ($rows->isEmpty()) {
+                        continue;
+                    }
+                    $txIds = $rows->pluck('transaction_id')->filter()->values()->all();
+                    if (!empty($txIds)) {
+                        $engine->purgeSyncedHarpaByDonasiIds($txIds);
+                    }
+                    $deletedTotal += Donation::whereIn('id', $rows->pluck('id')->all())->delete();
+                }
+                DB::commit();
+
+                $msg = "Berhasil menghapus {$deletedTotal} transaksi terpilih secara massal.";
+                session()->flash('success', $msg);
+
+                return response()->json([
+                    'status'          => 'ALL_DONE',
+                    'done'            => true,
+                    'deleted_now'     => $deletedTotal,
+                    'remaining_count' => 0,
+                    'message'         => $msg,
+                ]);
+            }
+
+            if (strtoupper(trim((string) $request->input('confirm_text'))) !== 'HAPUS') {
+                return response()->json([
+                    'status'  => 'ERROR',
+                    'message' => 'Ketik HAPUS untuk mengonfirmasi penghapusan massal sesuai filter.',
+                ], 422);
+            }
+
+            $baseQuery = $this->buildTransactionsQuery($request, false);
+            $chunkRows = (clone $baseQuery)->select('id', 'transaction_id')->orderBy('id')->limit(1500)->get();
+
+            if ($chunkRows->isEmpty()) {
+                $msg = 'Seluruh transaksi yang sesuai filter telah berhasil dihapus.';
+                session()->flash('success', $msg);
+                return response()->json([
+                    'status'          => 'ALL_DONE',
+                    'done'            => true,
+                    'deleted_now'     => 0,
+                    'remaining_count' => 0,
+                    'message'         => $msg,
+                ]);
+            }
+
+            DB::beginTransaction();
+            $txIds = $chunkRows->pluck('transaction_id')->filter()->values()->all();
+            if (!empty($txIds)) {
+                $engine->purgeSyncedHarpaByDonasiIds($txIds);
+            }
+            $deletedNow = Donation::whereIn('id', $chunkRows->pluck('id')->all())->delete();
+            DB::commit();
+
+            $remaining = (clone $baseQuery)->count();
+            $done = ($remaining === 0);
+            $msg = $done
+                ? 'Hapus massal transaksi selesai. Seluruh data sesuai filter telah dihapus.'
+                : 'Menghapus transaksi massal, tersisa ' . number_format($remaining) . ' data...';
+
+            if ($done) {
+                session()->flash('success', $msg);
+            }
+
+            return response()->json([
+                'status'          => $done ? 'ALL_DONE' : 'CONTINUE',
+                'done'            => $done,
+                'deleted_now'     => $deletedNow,
+                'remaining_count' => $remaining,
+                'message'         => $msg,
+            ]);
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            \Illuminate\Support\Facades\Log::error('Gagal hapus massal transaksi: ' . $e->getMessage());
+
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Gagal menghapus massal transaksi: ' . $e->getMessage(),
+            ], 500);
         }
     }
 

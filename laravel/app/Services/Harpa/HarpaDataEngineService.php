@@ -989,6 +989,159 @@ class HarpaDataEngineService
         }
     }
 
+    /**
+     * Hapus transaksi sinkron Harpa (transaksi_donasi + raw_fh_im/raw_wa) berdasarkan daftar donasi_id.
+     */
+    public function purgeSyncedHarpaByDonasiIds(array $donasiIds): int
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('strval', $donasiIds))));
+        if (empty($cleanIds)) {
+            return 0;
+        }
+
+        $txRows = DB::table('transaksi_donasi')
+            ->select('donasi_id', 'sumber_data', 'ref_asal')
+            ->whereIn('donasi_id', $cleanIds)
+            ->get();
+
+        if ($txRows->isEmpty()) {
+            return 0;
+        }
+
+        $refsBySource = [];
+        foreach ($txRows as $tx) {
+            if (!empty($tx->ref_asal) && !empty($tx->sumber_data)) {
+                $refsBySource[strtoupper($tx->sumber_data)][] = $tx->ref_asal;
+            }
+        }
+
+        foreach ($refsBySource as $src => $refs) {
+            $uniqueRefs = array_values(array_unique($refs));
+            if ($src === 'WA') {
+                DB::table('raw_wa')->whereIn('transaksi_id', $uniqueRefs)->delete();
+            } else {
+                DB::table('raw_fh_im')->where('sumber', $src)->whereIn('invoice_id', $uniqueRefs)->delete();
+            }
+        }
+
+        return DB::table('transaksi_donasi')
+            ->whereIn('donasi_id', $txRows->pluck('donasi_id')->all())
+            ->delete();
+    }
+
+    /**
+     * Hapus bertahap 1 batch tarikan impor (KontrolTarik) per N baris agar bebas timeout 504.
+     */
+    public function deleteDonationImportBatchChunk(int $kontrolId, int $limit = 2000): array
+    {
+        @set_time_limit(180);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
+        $kt = KontrolTarik::find($kontrolId);
+        if (!$kt) {
+            return [
+                'status'         => 'ALL_DONE',
+                'done'           => true,
+                'deleted_now'    => 0,
+                'remaining_rows' => 0,
+                'message'        => 'Riwayat batch tidak ditemukan atau sudah terhapus.',
+            ];
+        }
+
+        $source = strtoupper(trim((string) $kt->sumber));
+        $periode = trim((string) $kt->periode);
+        $prefix = strtolower($source) . '-' . $periode . '-%';
+
+        DB::beginTransaction();
+        try {
+            $deletedNow = 0;
+
+            $txRows = DB::table('transaksi_donasi')
+                ->select('donasi_id', 'ref_asal')
+                ->where('sumber_data', $source)
+                ->where('batch_tarik', 'like', $prefix)
+                ->limit($limit)
+                ->get();
+
+            if ($txRows->isNotEmpty()) {
+                $donasiIds = $txRows->pluck('donasi_id')->all();
+                $refs = $txRows->pluck('ref_asal')->filter()->values()->all();
+
+                DB::table('donations')->whereIn('transaction_id', $donasiIds)->delete();
+
+                if (!empty($refs)) {
+                    if ($source === 'WA') {
+                        DB::table('raw_wa')
+                            ->where('batch_tarik', 'like', $prefix)
+                            ->whereIn('transaksi_id', $refs)
+                            ->delete();
+                    } else {
+                        DB::table('raw_fh_im')
+                            ->where('sumber', $source)
+                            ->where('batch_tarik', 'like', $prefix)
+                            ->whereIn('invoice_id', $refs)
+                            ->delete();
+                    }
+                }
+
+                $deletedNow = DB::table('transaksi_donasi')
+                    ->whereIn('donasi_id', $donasiIds)
+                    ->delete();
+            } else {
+                // Bersihkan sisa baris raw jika ada setelah transaksi_donasi habis
+                if ($source === 'WA') {
+                    $rawIds = DB::table('raw_wa')->where('batch_tarik', 'like', $prefix)->limit($limit)->pluck('id')->all();
+                    if (!empty($rawIds)) {
+                        $deletedNow = DB::table('raw_wa')->whereIn('id', $rawIds)->delete();
+                    }
+                } else {
+                    $rawIds = DB::table('raw_fh_im')
+                        ->where('sumber', $source)
+                        ->where('batch_tarik', 'like', $prefix)
+                        ->limit($limit)
+                        ->pluck('id')
+                        ->all();
+                    if (!empty($rawIds)) {
+                        $deletedNow = DB::table('raw_fh_im')->whereIn('id', $rawIds)->delete();
+                    }
+                }
+            }
+
+            $remainingTx = DB::table('transaksi_donasi')
+                ->where('sumber_data', $source)
+                ->where('batch_tarik', 'like', $prefix)
+                ->count();
+            $remainingRaw = ($source === 'WA')
+                ? DB::table('raw_wa')->where('batch_tarik', 'like', $prefix)->count()
+                : DB::table('raw_fh_im')->where('sumber', $source)->where('batch_tarik', 'like', $prefix)->count();
+
+            $remaining = max($remainingTx, $remainingRaw);
+            $done = ($remaining === 0);
+
+            if ($done) {
+                KontrolTarik::where('id', $kontrolId)->delete();
+            }
+
+            DB::commit();
+
+            return [
+                'status'         => $done ? 'ALL_DONE' : 'CONTINUE',
+                'done'           => $done,
+                'deleted_now'    => $deletedNow,
+                'remaining_rows' => $remaining,
+                'source'         => $source,
+                'periode'        => $periode,
+                'message'        => $done
+                    ? "Batch impor {$source} periode {$periode} berhasil dihapus bersih dari sistem."
+                    : "Menghapus batch {$source} ({$periode}), tersisa " . number_format($remaining) . " baris...",
+            ];
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
+    }
+
     protected function cleanupStaleImportDirs(): void
     {
         $base = storage_path('app/harpa_imports');

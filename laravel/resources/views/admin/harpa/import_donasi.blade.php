@@ -616,6 +616,16 @@
                                             ID: {{ $kt->id_pertama }} &rarr; {{ $kt->id_terakhir }}
                                         </div>
                                     @endif
+                                    @if(Auth::user()->isAdmin())
+                                        <div class="pt-1 flex justify-end">
+                                            <button type="button"
+                                                    onclick="window.openBatchDeleteModal({{ (int) $kt->id }}, @js($kt->sumber . ' • ' . $kt->periode), {{ (int) $kt->jml_baris }})"
+                                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition-colors cursor-pointer">
+                                                <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                                                <span>Hapus Batch</span>
+                                            </button>
+                                        </div>
+                                    @endif
                                 </div>
                             @endforeach
                         </div>
@@ -763,5 +773,176 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 });
 </script>
+
+@if(Auth::user()->isAdmin())
+<div id="harpaBatchDeleteModal" role="dialog" aria-modal="true" aria-labelledby="harpaBatchDeleteTitle" class="hidden fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
+    <div id="harpaBatchDeleteBackdrop" class="fixed inset-0 bg-slate-900/60"></div>
+    <div class="relative z-10 bg-white border border-slate-200 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                </div>
+                <div>
+                    <h2 id="harpaBatchDeleteTitle" class="text-sm font-montserrat font-black text-slate-900 uppercase tracking-wider">Hapus Massal Batch Impor</h2>
+                    <p class="text-xs text-slate-600 font-medium">Khusus Super Admin</p>
+                </div>
+            </div>
+            <button type="button" id="harpaBatchDeleteCloseBtn" aria-label="Tutup modal hapus batch" class="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 text-lg cursor-pointer">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200 text-xs text-slate-800 space-y-1">
+            <p>Batch target: <strong id="harpaBatchDeleteLabel" class="text-rose-800"></strong> (<strong id="harpaBatchDeleteCount"></strong> baris)</p>
+            <p class="text-slate-600 leading-relaxed">Aksi ini menghapus data transaksi impor dari tabel <code class="font-mono text-slate-800">transaksi_donasi</code>, data mentah <code class="font-mono text-slate-800">raw</code>, sinkronisasi <code class="font-mono text-slate-800">donations</code>, dan log tarikan periode ini.</p>
+        </div>
+
+        <div class="space-y-1.5">
+            <label for="harpaBatchDeleteConfirmInput" class="block text-xs font-bold text-slate-700">
+                Ketik <span class="font-mono text-rose-700">HAPUS</span> untuk konfirmasi:
+            </label>
+            <input id="harpaBatchDeleteConfirmInput" type="text" autocomplete="off" placeholder="Ketik HAPUS" class="w-full min-h-[44px] border border-slate-300 rounded-xl px-4 py-2 text-xs font-bold text-slate-900 focus:border-rose-600 focus:ring-1 focus:ring-rose-600 outline-none">
+        </div>
+
+        <div id="harpaBatchDeleteProgress" class="hidden p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+                <span id="harpaBatchDeleteStatus" class="font-bold text-slate-800">Menghapus batch data...</span>
+                <span id="harpaBatchDeletePercent" class="font-mono font-bold text-rose-700 tabular-nums">0%</span>
+            </div>
+            <div class="w-full bg-slate-200 rounded-md h-2.5 overflow-hidden">
+                <div id="harpaBatchDeleteBar" class="bg-rose-700 h-2.5 transition-all duration-200" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <div id="harpaBatchDeleteError" role="alert" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold"></div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+            <button type="button" id="harpaBatchDeleteCancelBtn" class="px-5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs cursor-pointer">Batal</button>
+            <button type="button" id="harpaBatchDeleteConfirmBtn" class="px-5 py-2.5 min-h-[44px] rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm cursor-pointer">Hapus Batch Ini</button>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const modal = document.getElementById('harpaBatchDeleteModal');
+    if (!modal) return;
+
+    const labelEl = document.getElementById('harpaBatchDeleteLabel');
+    const countEl = document.getElementById('harpaBatchDeleteCount');
+    const confirmInput = document.getElementById('harpaBatchDeleteConfirmInput');
+    const progressEl = document.getElementById('harpaBatchDeleteProgress');
+    const statusEl = document.getElementById('harpaBatchDeleteStatus');
+    const percentEl = document.getElementById('harpaBatchDeletePercent');
+    const barEl = document.getElementById('harpaBatchDeleteBar');
+    const errEl = document.getElementById('harpaBatchDeleteError');
+    const confirmBtn = document.getElementById('harpaBatchDeleteConfirmBtn');
+    const cancelBtn = document.getElementById('harpaBatchDeleteCancelBtn');
+    const closeBtn = document.getElementById('harpaBatchDeleteCloseBtn');
+    const backdropEl = document.getElementById('harpaBatchDeleteBackdrop');
+
+    let targetId = null;
+    let initialTotal = 0;
+    let isRunning = false;
+
+    window.openBatchDeleteModal = function (kontrolId, label, totalRows) {
+        targetId = kontrolId;
+        initialTotal = Number(totalRows || 0);
+        labelEl.textContent = label;
+        countEl.textContent = initialTotal.toLocaleString('id-ID');
+        confirmInput.value = '';
+        errEl.classList.add('hidden');
+        errEl.textContent = '';
+        progressEl.classList.add('hidden');
+        barEl.style.width = '0%';
+        percentEl.textContent = '0%';
+        confirmBtn.disabled = false;
+        modal.classList.remove('hidden');
+        confirmInput.focus();
+    };
+
+    function closeModal() {
+        if (isRunning) return;
+        modal.classList.add('hidden');
+    }
+
+    cancelBtn.addEventListener('click', closeModal);
+    closeBtn.addEventListener('click', closeModal);
+    backdropEl.addEventListener('click', closeModal);
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+            closeModal();
+        }
+    });
+
+    confirmBtn.addEventListener('click', async function () {
+        if (isRunning || !targetId) return;
+        const confirmText = confirmInput.value.trim().toUpperCase();
+        if (confirmText !== 'HAPUS') {
+            errEl.textContent = 'Ketik HAPUS terlebih dahulu untuk melanjutkan penghapusan massal.';
+            errEl.classList.remove('hidden');
+            confirmInput.focus();
+            return;
+        }
+
+        isRunning = true;
+        errEl.classList.add('hidden');
+        progressEl.classList.remove('hidden');
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        statusEl.textContent = 'Memulai penghapusan bertahap (per 2.000 baris)...';
+        percentEl.textContent = '5%';
+        barEl.style.width = '5%';
+
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        try {
+            let deletedAccum = 0;
+            while (true) {
+                const resp = await fetch("{{ route('admin.harpa.import_donasi.batch_delete') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({
+                        kontrol_id: targetId,
+                        confirm_text: confirmText
+                    })
+                });
+
+                const data = await resp.json();
+                if (!resp.ok || data.status === 'ERROR') {
+                    throw new Error(data.message || 'Gagal menghapus batch data.');
+                }
+
+                deletedAccum += Number(data.deleted_now || 0);
+                const remaining = Number(data.remaining_rows || 0);
+                const denom = Math.max(initialTotal, deletedAccum + remaining, 1);
+                const pct = data.done ? 100 : Math.min(95, Math.max(10, Math.round((deletedAccum / denom) * 100)));
+
+                barEl.style.width = pct + '%';
+                percentEl.textContent = pct + '%';
+                statusEl.textContent = data.message || `Menghapus... tersisa ${remaining.toLocaleString('id-ID')} baris.`;
+
+                if (data.done) {
+                    window.location.href = "{{ route('admin.harpa.import_donasi') }}";
+                    return;
+                }
+            }
+        } catch (err) {
+            errEl.textContent = err.message || 'Terjadi kesalahan saat menghapus batch.';
+            errEl.classList.remove('hidden');
+            confirmBtn.disabled = false;
+            cancelBtn.disabled = false;
+            isRunning = false;
+        }
+    });
+});
+</script>
+@endif
 @endsection
 

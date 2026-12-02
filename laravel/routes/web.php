@@ -284,6 +284,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
         Route::get('/admin/settings', [AdminController::class, 'settings'])->name('admin.settings');
         Route::post('/admin/settings/update', [AdminController::class, 'updateSettings'])->name('admin.settings.update');
+        Route::post('/admin/transactions/bulk-delete', [AdminController::class, 'bulkDeleteTransactions'])->name('admin.transactions.bulk_delete');
+        Route::post('/admin/harpa/import-donasi/batch-delete', [HarpaDataController::class, 'deleteDonationBatch'])->name('admin.harpa.import_donasi.batch_delete');
         Route::get('/admin/system-migrate', function () {
             if (!Auth::user()->isAdmin()) {
                 abort(403, 'Akses ditolak: Hanya Super Admin yang berhak menjalankan migrasi database.');

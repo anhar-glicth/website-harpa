@@ -15,6 +15,13 @@ class SuperAdminMiddleware
             return $next($request);
         }
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Akses ditolak: Hanya Super Admin yang berhak mengakses fitur ini.',
+            ], 403);
+        }
+
         return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Hanya Super Admin yang berhak mengakses halaman tersebut.');
     }
 }

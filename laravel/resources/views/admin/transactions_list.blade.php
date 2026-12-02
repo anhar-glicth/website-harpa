@@ -1,15 +1,127 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    $pageIdsJson = $donations->pluck('id')->values()->all();
+    $activeFiltersJson = request()->only([
+        'search',
+        'start_date',
+        'end_date',
+        'start_insert_date',
+        'end_insert_date',
+        'program_id',
+        'program_group_id',
+        'payment_via_id',
+        'min_amount',
+        'max_amount',
+        'office_id',
+        'segment',
+    ]);
+@endphp
 <div class="container max-w-7xl mx-auto px-4 py-8" x-data="{
     showAdvanceSearch: true,
     showAddModal: false,
     showEditModal: false,
     showDeleteModal: false,
+    showBulkDeleteModal: false,
     showImportModal: false,
     selectedItem: null,
     selectedId: null,
     selectedTrxId: '',
+    selectedIds: [],
+    pageIds: {{ \Illuminate\Support\Js::from($pageIdsJson) }},
+    bulkFilterTotal: {{ (int) $totalQuantity }},
+    bulkMode: 'filtered',
+    bulkConfirmText: '',
+    bulkRunning: false,
+    bulkProgressPct: 0,
+    bulkStatusText: '',
+    bulkError: '',
+    activeFilters: {{ \Illuminate\Support\Js::from($activeFiltersJson) }},
+    toggleAllPage(checked) {
+        this.selectedIds = checked ? [...this.pageIds] : [];
+    },
+    toggleRowSelection(id) {
+        if (this.selectedIds.includes(id)) {
+            this.selectedIds = this.selectedIds.filter(item => item !== id);
+        } else {
+            this.selectedIds = [...this.selectedIds, id];
+        }
+    },
+    openBulkDelete() {
+        this.bulkMode = this.selectedIds.length > 0 ? 'selected' : 'filtered';
+        this.bulkConfirmText = '';
+        this.bulkError = '';
+        this.bulkProgressPct = 0;
+        this.bulkStatusText = '';
+        this.showBulkDeleteModal = true;
+    },
+    async executeBulkDelete() {
+        if (this.bulkRunning) return;
+        if (this.bulkMode === 'selected' && this.selectedIds.length === 0) {
+            this.bulkError = 'Pilih minimal 1 transaksi di tabel.';
+            return;
+        }
+        if (this.bulkMode === 'filtered') {
+            if (this.bulkFilterTotal <= 0) {
+                this.bulkError = 'Tidak ada data yang cocok dengan filter saat ini.';
+                return;
+            }
+            if (this.bulkConfirmText.trim().toUpperCase() !== 'HAPUS') {
+                this.bulkError = 'Ketik HAPUS terlebih dahulu untuk mengonfirmasi penghapusan massal.';
+                return;
+            }
+        }
+
+        this.bulkRunning = true;
+        this.bulkError = '';
+        this.bulkProgressPct = 5;
+        this.bulkStatusText = this.bulkMode === 'selected'
+            ? `Menghapus ${this.selectedIds.length} transaksi terpilih...`
+            : `Memulai hapus massal (${this.bulkFilterTotal.toLocaleString('id-ID')} data)...`;
+
+        const csrfToken = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || '';
+        const targetInitial = this.bulkMode === 'selected' ? this.selectedIds.length : Math.max(this.bulkFilterTotal, 1);
+        let deletedAccum = 0;
+
+        try {
+            while (true) {
+                const payload = this.bulkMode === 'selected'
+                    ? { mode: 'selected', ids: this.selectedIds }
+                    : Object.assign({ mode: 'filtered', confirm_text: 'HAPUS' }, this.activeFilters);
+
+                const resp = await fetch('{{ route('admin.transactions.bulk_delete') }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await resp.json();
+                if (!resp.ok || data.status === 'ERROR') {
+                    throw new Error(data.message || 'Gagal menghapus data massal.');
+                }
+
+                deletedAccum += Number(data.deleted_now || 0);
+                const remaining = Number(data.remaining_count || 0);
+                const denom = Math.max(targetInitial, deletedAccum + remaining, 1);
+                this.bulkProgressPct = data.done ? 100 : Math.min(95, Math.max(10, Math.round((deletedAccum / denom) * 100)));
+                this.bulkStatusText = data.message || `Menghapus... tersisa ${remaining.toLocaleString('id-ID')} data.`;
+
+                if (data.done) {
+                    window.location.reload();
+                    return;
+                }
+            }
+        } catch (err) {
+            this.bulkError = err.message || 'Terjadi kesalahan saat menghapus massal.';
+            this.bulkRunning = false;
+        }
+    },
     editData: {
         id: null,
         donor_name: '',
@@ -284,6 +396,17 @@
                     <i class="fa-solid fa-trash-can"></i> Hapus
                 </button>
 
+                @if(Auth::user()->isAdmin())
+                <button type="button"
+                        @click="openBulkDelete()"
+                        class="bg-rose-700 hover:bg-rose-800 text-white font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                        title="Hapus banyak transaksi terpilih atau sesuai filter (Khusus Super Admin)">
+                    <i class="fa-solid fa-trash-can-arrow-up" aria-hidden="true"></i>
+                    <span>Hapus Massal</span>
+                    <span x-show="selectedIds.length > 0" x-cloak class="px-1.5 py-0.5 rounded-md bg-white/20 text-[11px] font-mono tabular-nums" x-text="selectedIds.length"></span>
+                </button>
+                @endif
+
                 <a href="{{ route('admin.transactions.export', request()->query()) }}" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors">
                     <i class="fa-solid fa-file-excel text-emerald-700"></i> Export Excel
                 </a>
@@ -307,6 +430,15 @@
                     <table class="w-full text-left border-collapse whitespace-nowrap min-w-[2400px]">
                         <thead>
                             <tr class="bg-slate-50 border-b border-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider">
+                                @if(Auth::user()->isAdmin())
+                                    <th class="py-3.5 px-3 text-center w-11">
+                                        <input type="checkbox"
+                                               aria-label="Pilih semua transaksi di halaman ini"
+                                               :checked="pageIds.length > 0 && selectedIds.length === pageIds.length"
+                                               @change="toggleAllPage($event.target.checked)"
+                                               class="w-4 h-4 rounded border-slate-400 text-[#063f5c] focus:ring-[#063f5c] cursor-pointer">
+                                    </th>
+                                @endif
                                 <th class="py-3.5 px-4 text-center">No</th>
                                 <th class="py-3.5 px-4">ID Transaksi</th>
                                 <th class="py-3.5 px-4">ID Donatur</th>
@@ -365,6 +497,15 @@
                                 <tr @click="selectedItem = {{ json_encode($trx) }}; selectedId = {{ $trx->id }}; selectedTrxId = '{{ $trxCode }}'" 
                                     :class="selectedId === {{ $trx->id }} ? 'bg-primary-50/80 border-l-4 border-[#063f5c]' : 'hover:bg-slate-50/80'"
                                     class="cursor-pointer transition-colors">
+                                    @if(Auth::user()->isAdmin())
+                                        <td class="py-3.5 px-3 text-center" @click.stop>
+                                            <input type="checkbox"
+                                                   aria-label="Pilih transaksi {{ $trxCode }}"
+                                                   :checked="selectedIds.includes({{ $trx->id }})"
+                                                   @change="toggleRowSelection({{ $trx->id }})"
+                                                   class="w-4 h-4 rounded border-slate-400 text-[#063f5c] focus:ring-[#063f5c] cursor-pointer">
+                                        </td>
+                                    @endif
                                     <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $donations->firstItem() + $index }}</td>
                                     <td class="py-3.5 px-4 font-mono font-bold text-primary-700">{{ $trxCode }}</td>
                                     <td class="py-3.5 px-4 font-mono text-slate-600">{{ $donorCode }}</td>
@@ -414,7 +555,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="24" class="py-12 text-center text-slate-600 font-bold">Belum ada data transaksi. Silakan klik + Add untuk menambah transaksi baru.</td>
+                                    <td colspan="{{ Auth::user()->isAdmin() ? 25 : 24 }}" class="py-12 text-center text-slate-600 font-bold">Belum ada data transaksi. Silakan klik + Add untuk menambah transaksi baru.</td>
                                 </tr>
                             @endforelse
                         </tbody>
@@ -571,6 +712,71 @@
             </form>
         </div>
     </div>
+
+    @if(Auth::user()->isAdmin())
+    {{-- Modal Hapus Massal Transaksi (Khusus Super Admin) --}}
+    <div x-show="showBulkDeleteModal" x-cloak @keydown.escape.window="if (!bulkRunning) showBulkDeleteModal = false" role="dialog" aria-modal="true" aria-labelledby="bulk-delete-trx-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-slate-900/60" @click="if (!bulkRunning) showBulkDeleteModal = false"></div>
+        <div class="relative z-10 bg-white border border-slate-200 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-trash-can-arrow-up" aria-hidden="true"></i>
+                    </div>
+                    <div>
+                        <h2 id="bulk-delete-trx-title" class="text-sm font-montserrat font-black text-slate-900 uppercase tracking-wider">Hapus Massal Transaksi</h2>
+                        <p class="text-xs text-slate-600 font-medium">Akses khusus Super Admin</p>
+                    </div>
+                </div>
+                <button type="button" @click="if (!bulkRunning) showBulkDeleteModal = false" aria-label="Tutup modal hapus massal" class="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 text-lg cursor-pointer">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="space-y-2.5 text-xs">
+                <label class="flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors" :class="bulkMode === 'selected' ? 'bg-rose-50/70 border-rose-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'">
+                    <input type="radio" name="bulk_delete_mode" value="selected" x-model="bulkMode" :disabled="bulkRunning || selectedIds.length === 0" class="mt-0.5 text-rose-700 focus:ring-rose-700">
+                    <div>
+                        <span class="font-bold text-slate-900 block">Hapus Baris Terpilih (<span class="font-mono" x-text="selectedIds.length"></span> transaksi)</span>
+                        <span class="text-slate-600">Menghapus transaksi yang Anda centang pada halaman tabel saat ini.</span>
+                    </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors" :class="bulkMode === 'filtered' ? 'bg-rose-50/70 border-rose-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'">
+                    <input type="radio" name="bulk_delete_mode" value="filtered" x-model="bulkMode" :disabled="bulkRunning" class="mt-0.5 text-rose-700 focus:ring-rose-700">
+                    <div>
+                        <span class="font-bold text-slate-900 block">Hapus Semua Hasil Filter/Pencarian (<span class="font-mono" x-text="bulkFilterTotal.toLocaleString('id-ID')"></span> transaksi)</span>
+                        <span class="text-slate-600">Menghapus bertahap seluruh data yang cocok dengan filter aktif (per 1.500 baris agar bebas timeout).</span>
+                    </div>
+                </label>
+            </div>
+
+            <div x-show="bulkMode === 'filtered'" class="space-y-1.5">
+                <label for="bulk_delete_confirm_input" class="block text-xs font-bold text-slate-700">
+                    Ketik <span class="font-mono text-rose-700">HAPUS</span> untuk melanjutkan:
+                </label>
+                <input id="bulk_delete_confirm_input" type="text" x-model="bulkConfirmText" :disabled="bulkRunning" autocomplete="off" placeholder="Ketik HAPUS" class="w-full min-h-[44px] border border-slate-300 rounded-xl px-4 py-2 text-xs font-bold text-slate-900 focus:border-rose-600 focus:ring-1 focus:ring-rose-600 outline-none">
+            </div>
+
+            <div x-show="bulkRunning" x-cloak class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold text-slate-800" x-text="bulkStatusText"></span>
+                    <span class="font-mono font-bold text-rose-700 tabular-nums" x-text="bulkProgressPct + '%'"></span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-md h-2.5 overflow-hidden">
+                    <div class="bg-rose-700 h-2.5 transition-all duration-200" :style="'width: ' + bulkProgressPct + '%'"></div>
+                </div>
+            </div>
+
+            <div x-show="bulkError" x-cloak role="alert" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold" x-text="bulkError"></div>
+
+            <div class="flex justify-end gap-2.5 pt-2">
+                <button type="button" @click="if (!bulkRunning) showBulkDeleteModal = false" :disabled="bulkRunning" class="px-5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50 font-bold text-xs cursor-pointer">Batal</button>
+                <button type="button" @click="executeBulkDelete()" :disabled="bulkRunning" class="px-5 py-2.5 min-h-[44px] rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm cursor-pointer">Ya, Hapus Massal</button>
+            </div>
+        </div>
+    </div>
+    @endif
 
     {{-- Modal Import CSV --}}
     <div x-show="showImportModal" x-cloak @keydown.escape.window="showImportModal = false" role="dialog" aria-modal="true" aria-labelledby="import-trx-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">

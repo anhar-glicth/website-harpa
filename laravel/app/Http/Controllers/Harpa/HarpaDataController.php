@@ -544,6 +544,54 @@ class HarpaDataController extends Controller
     }
 
     /**
+     * Hapus massal 1 batch impor donasi bertahap (Khusus Super Admin).
+     */
+    public function deleteDonationBatch(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user || !$user->isAdmin()) {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Akses ditolak: Hanya Super Admin yang berhak menghapus batch data massal.',
+            ], 403);
+        }
+
+        $request->validate([
+            'kontrol_id'   => 'required|integer|min:1',
+            'confirm_text' => 'required|string',
+        ]);
+
+        if (strtoupper(trim((string) $request->input('confirm_text'))) !== 'HAPUS') {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Ketik HAPUS untuk mengonfirmasi penghapusan batch massal.',
+            ], 422);
+        }
+
+        try {
+            $res = $this->engine->deleteDonationImportBatchChunk(
+                (int) $request->input('kontrol_id'),
+                2000
+            );
+
+            if (!empty($res['done'])) {
+                session()->flash('success', $res['message']);
+            }
+
+            return response()->json($res);
+        } catch (\Throwable $e) {
+            Log::error('Harpa Batch Delete Error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Gagal menghapus batch data: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
      * Modul Riwayat Blast Everpro (Alur B) & 6 Diagnosa Integritas.
      */
     public function blastHistory(Request $request)
