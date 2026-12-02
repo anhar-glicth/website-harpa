@@ -89,6 +89,7 @@
                             <option value="">Semua Peran</option>
                             <option value="admin" {{ request('role') == 'admin' ? 'selected' : '' }}>Super Admin</option>
                             <option value="marketing" {{ request('role') == 'marketing' ? 'selected' : '' }}>Staff Marketing</option>
+                            <option value="media" {{ request('role') == 'media' ? 'selected' : '' }}>Staff Media &amp; Konten</option>
                             <option value="operator" {{ request('role') == 'operator' ? 'selected' : '' }}>Admin Data Entry</option>
                             <option value="finance" {{ request('role') == 'finance' ? 'selected' : '' }}>Staff Keuangan</option>
                             <option value="program_manager" {{ request('role') == 'program_manager' ? 'selected' : '' }}>Manager Program</option>
@@ -146,6 +147,8 @@
                                             <span class="text-xs font-bold text-rose-700">Super Admin</span>
                                         @elseif($user->role === 'marketing')
                                             <span class="text-xs font-bold text-amber-700">Staff Marketing</span>
+                                        @elseif($user->role === 'media')
+                                            <span class="text-xs font-bold text-teal-700">Staff Media &amp; Konten</span>
                                         @elseif($user->role === 'operator')
                                             <span class="text-xs font-bold text-slate-700">Admin Data Entry</span>
                                         @elseif($user->role === 'finance')
@@ -263,6 +266,7 @@
                             <option value="user">Donatur</option>
                             <option value="field_worker">Petugas Lapangan</option>
                             <option value="marketing">Staff Marketing & Meta Ads</option>
+                            <option value="media">Staff Media &amp; Konten</option>
                             <option value="operator">Admin Data Entry</option>
                             <option value="finance">Staff Keuangan</option>
                             <option value="program_manager">Manager Program</option>
@@ -332,6 +336,7 @@
                             <option value="user">Donatur</option>
                             <option value="field_worker">Petugas Lapangan</option>
                             <option value="marketing">Staff Marketing & Meta Ads</option>
+                            <option value="media">Staff Media &amp; Konten</option>
                             <option value="operator">Admin Data Entry</option>
                             <option value="finance">Staff Keuangan</option>
                             <option value="program_manager">Manager Program</option>
@@ -414,7 +419,7 @@
                     </div>
                     <ul class="list-disc list-inside space-y-1 text-xs leading-relaxed text-slate-600">
                         <li><strong>Kolom Standar:</strong> Nama Lengkap, Email, Peran / Hak Akses, Password, No. Telp, Kantor / Cabang.</li>
-                        <li><strong>Pilihan Hak Akses (Role):</strong> <code>admin</code> (Super Admin), <code>marketing</code>, <code>operator</code>, <code>finance</code>, <code>program_manager</code>, <code>crm_staff</code>, <code>field_worker</code>, <code>user</code> (Donatur).</li>
+                        <li><strong>Pilihan Hak Akses (Role):</strong> <code>admin</code> (Super Admin), <code>marketing</code>, <code>media</code>, <code>operator</code>, <code>finance</code>, <code>program_manager</code>, <code>crm_staff</code>, <code>field_worker</code>, <code>user</code> (Donatur).</li>
                         <li><strong>Password:</strong> Kosongkan jika ingin memakai password default (<code>password123</code>).</li>
                         <li><strong>Duplikasi Email:</strong> Akun dengan email yang sudah ada akan otomatis diperbarui datanya tanpa membuat akun duplikat.</li>
                     </ul>

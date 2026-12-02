@@ -96,6 +96,7 @@ class User extends Authenticatable
     public const ROLE_CRM_STAFF = 'crm_staff';
     public const ROLE_FIELD_WORKER = 'field_worker';
     public const ROLE_MARKETING = 'marketing';
+    public const ROLE_MEDIA = 'media';
     public const ROLE_USER = 'user';
 
     // Role helper methods
@@ -107,6 +108,11 @@ class User extends Authenticatable
     public function isMarketing(): bool
     {
         return $this->role === self::ROLE_MARKETING;
+    }
+
+    public function isMedia(): bool
+    {
+        return $this->role === self::ROLE_MEDIA;
     }
 
     public function isOperator(): bool
@@ -153,6 +159,7 @@ class User extends Authenticatable
             self::ROLE_PROGRAM_MANAGER,
             self::ROLE_CRM_STAFF,
             self::ROLE_MARKETING,
+            self::ROLE_MEDIA,
             self::ROLE_FIELD_WORKER,
         ]);
     }
@@ -167,6 +174,7 @@ class User extends Authenticatable
             self::ROLE_CRM_STAFF => 'Staff CRM & Telemarketing',
             self::ROLE_FIELD_WORKER => 'Petugas Lapangan',
             self::ROLE_MARKETING => 'Staff Marketing & Meta Ads',
+            self::ROLE_MEDIA => 'Staff Media & Konten',
             default => 'Donatur',
         };
     }
@@ -201,6 +209,10 @@ class User extends Authenticatable
             ]),
             self::ROLE_MARKETING => in_array($menuKey, [
                 'dashboard', 'marketing_dashboard', 'marketing_input', 'analytics', 'campaigns', 'attendance', 'tasks'
+            ]),
+            self::ROLE_MEDIA => in_array($menuKey, [
+                'dashboard', 'campaigns', 'prospect_media', 'donor_channels', 'settings',
+                'marketing_dashboard', 'marketing_input', 'attendance', 'tasks'
             ]),
             self::ROLE_FIELD_WORKER => in_array($menuKey, [
                 'dashboard', 'attendance', 'tasks'

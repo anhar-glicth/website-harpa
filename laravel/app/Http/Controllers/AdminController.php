@@ -66,7 +66,7 @@ class AdminController extends Controller
         $recentTransactions = Donation::with('campaign')->latest()->take(5)->get();
 
         // 1. Analisa Pegawai & Kegiatan
-        $totalStaff = User::whereIn('role', ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'field_worker'])->count();
+        $totalStaff = User::whereIn('role', ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'marketing', 'media', 'field_worker'])->count();
         $totalTasks = \App\Models\TodoList::count();
         $completedTasks = \App\Models\TodoList::whereIn('status', ['completed', 'archived'])->count();
         $presentToday = \App\Models\Attendance::where('type', 'check_in')
@@ -82,7 +82,7 @@ class AdminController extends Controller
         $totalFundsDistributed = Distribution::sum('amount');
 
         // 4. Analisa Pegawai Chart Data (Kinerja/Efektivitas Tugas)
-        $workers = User::whereIn('role', ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'field_worker'])->get();
+        $workers = User::whereIn('role', ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'marketing', 'media', 'field_worker'])->get();
         $staffChartData = [];
         foreach ($workers as $worker) {
             $totalWTasks = \App\Models\TodoList::where('user_id', $worker->id)->count();
@@ -1240,7 +1240,7 @@ class AdminController extends Controller
             'name'      => 'required|string|max:255',
             'email'     => 'required|email|max:255|unique:users,email',
             'password'  => 'required|string|min:6',
-            'role'      => 'required|in:admin,operator,finance,program_manager,crm_staff,marketing,field_worker,user',
+            'role'      => 'required|in:admin,operator,finance,program_manager,crm_staff,marketing,media,field_worker,user',
             'phone'     => 'nullable|string|max:20',
             'office_id' => 'nullable|exists:offices,id',
         ]);
@@ -1264,7 +1264,7 @@ class AdminController extends Controller
         $request->validate([
             'name'      => 'required|string|max:255',
             'email'     => 'required|email|max:255|unique:users,email,' . $id,
-            'role'      => 'required|in:admin,operator,finance,program_manager,crm_staff,marketing,field_worker,user',
+            'role'      => 'required|in:admin,operator,finance,program_manager,crm_staff,marketing,media,field_worker,user',
             'phone'     => 'nullable|string|max:20',
             'office_id' => 'nullable|exists:offices,id',
             'password'  => 'nullable|string|min:6',
@@ -1485,7 +1485,7 @@ class AdminController extends Controller
             $phoneIdx = $colMap['phone'] ?? 4;
             $officeIdx = $colMap['office'] ?? 5;
 
-            $validRoles = ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'marketing', 'field_worker', 'user'];
+            $validRoles = ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'marketing', 'media', 'field_worker', 'user'];
             $roleAliases = [
                 'super admin' => 'admin',
                 'superadmin' => 'admin',
@@ -1493,6 +1493,10 @@ class AdminController extends Controller
                 'marketing' => 'marketing',
                 'staff marketing' => 'marketing',
                 'meta ads' => 'marketing',
+                'media' => 'media',
+                'staff media' => 'media',
+                'media konten' => 'media',
+                'humas' => 'media',
                 'operator' => 'operator',
                 'data entry' => 'operator',
                 'admin data entry' => 'operator',
@@ -1610,12 +1614,19 @@ class AdminController extends Controller
 
     public function settings()
     {
+        if (!Auth::user()->canAccessMenu('settings')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengelola pengaturan web.');
+        }
+
         $settings = SiteSetting::first();
         return view('admin.settings', compact('settings'));
     }
 
     public function updateSettings(Request $request)
     {
+        if (!Auth::user()->canAccessMenu('settings')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengubah pengaturan web.');
+        }
         $request->validate([
             'hero_title' => 'required|string',
             'hero_subtitle' => 'required|string',
@@ -2407,6 +2418,10 @@ class AdminController extends Controller
 
     public function donorChannelsList(Request $request)
     {
+        if (!Auth::user()->canAccessMenu('donor_channels')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengakses Channel Donasi.');
+        }
+
         $query = DonorChannel::query();
 
         if ($request->filled('keyword')) {
@@ -2429,6 +2444,10 @@ class AdminController extends Controller
 
     public function storeDonorChannel(Request $request)
     {
+        if (!Auth::user()->canAccessMenu('donor_channels')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengelola Channel Donasi.');
+        }
+
         $request->validate([
             'name' => 'required|string|max:255',
             'code' => 'nullable|string|max:50',
@@ -2442,6 +2461,10 @@ class AdminController extends Controller
 
     public function updateDonorChannel(Request $request, $id)
     {
+        if (!Auth::user()->canAccessMenu('donor_channels')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengelola Channel Donasi.');
+        }
+
         $channel = DonorChannel::findOrFail($id);
 
         $request->validate([
@@ -2457,6 +2480,10 @@ class AdminController extends Controller
 
     public function deleteDonorChannel($id)
     {
+        if (!Auth::user()->canAccessMenu('donor_channels')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin menghapus Channel Donasi.');
+        }
+
         $channel = DonorChannel::findOrFail($id);
         $channel->delete();
 
@@ -2676,6 +2703,10 @@ class AdminController extends Controller
 
     public function prospectMediaList(Request $request)
     {
+        if (!Auth::user()->canAccessMenu('prospect_media')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengakses Master Media Prospek.');
+        }
+
         $query = ProspectMedia::query();
 
         if ($request->filled('keyword')) {
@@ -2697,6 +2728,10 @@ class AdminController extends Controller
 
     public function storeProspectMedia(Request $request)
     {
+        if (!Auth::user()->canAccessMenu('prospect_media')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengelola Master Media Prospek.');
+        }
+
         $request->validate([
             'name'   => 'required|string|max:255',
             'status' => 'required|in:Aktif,Non-Aktif',
@@ -2709,6 +2744,10 @@ class AdminController extends Controller
 
     public function updateProspectMedia(Request $request, $id)
     {
+        if (!Auth::user()->canAccessMenu('prospect_media')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengelola Master Media Prospek.');
+        }
+
         $media = ProspectMedia::findOrFail($id);
 
         $request->validate([
@@ -2723,6 +2762,10 @@ class AdminController extends Controller
 
     public function deleteProspectMedia($id)
     {
+        if (!Auth::user()->canAccessMenu('prospect_media')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin menghapus Master Media Prospek.');
+        }
+
         $media = ProspectMedia::findOrFail($id);
         $media->delete();
 

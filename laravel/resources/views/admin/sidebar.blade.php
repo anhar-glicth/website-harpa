@@ -26,10 +26,12 @@
             <a href="{{ route('profile.custom') }}" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2.5 bg-slate-100 text-slate-600 rounded-xl hover:text-primary-700 hover:bg-primary-50 border border-slate-200 transition-colors shadow-sm" title="Edit Profil Saya" aria-label="Edit Profil Saya">
                 <i class="fa-solid fa-user-pen" aria-hidden="true"></i>
             </a>
-            @if(Auth::user()->isAdmin())
+            @if(Auth::user()->canAccessMenu('settings'))
             <a href="{{ route('admin.settings') }}" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2.5 bg-slate-100 text-slate-600 rounded-xl hover:text-primary-700 hover:bg-primary-50 border border-slate-200 transition-colors shadow-sm" title="Pengaturan Web" aria-label="Pengaturan Web">
                 <i class="fa-solid fa-cog" aria-hidden="true"></i>
             </a>
+            @endif
+            @if(Auth::user()->isAdmin())
             <a href="{{ route('admin.users') }}" class="min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 bg-primary-600 text-white rounded-xl text-xs font-black uppercase tracking-widest shadow-sm hover:bg-primary-700 transition-colors">
                 + Staff
             </a>

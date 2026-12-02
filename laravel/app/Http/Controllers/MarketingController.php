@@ -13,6 +13,16 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MarketingController extends Controller
 {
+    protected function denyIfCannotAccess(string $menuKey)
+    {
+        if (!Auth::check() || !Auth::user()->canAccessMenu($menuKey)) {
+            return redirect()->route('admin.dashboard')
+                ->with('error', 'Akses ditolak: Anda tidak memiliki izin mengakses modul Marketing & Meta Ads.');
+        }
+
+        return null;
+    }
+
     /**
      * Memastikan tabel dan kolom marketing_ads_data sudah ada di database server.
      */
@@ -34,6 +44,10 @@ class MarketingController extends Controller
      */
     public function dashboard(Request $request)
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_dashboard')) {
+            return $resp;
+        }
+
         $platform = $request->query('platform');
         $program = $request->query('program');
         $dateFrom = $request->query('date_from', now()->subDays(30)->toDateString());
@@ -224,6 +238,10 @@ class MarketingController extends Controller
      */
     public function index(Request $request)
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $search = $request->query('search');
         $platform = $request->query('platform');
         $decision = $request->query('decision');
@@ -307,6 +325,10 @@ class MarketingController extends Controller
      */
     public function create()
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $campaigns = Campaign::select('id', 'title')->orderBy('title')->get();
         return view('admin.marketing.create', compact('campaigns'));
     }
@@ -316,6 +338,10 @@ class MarketingController extends Controller
      */
     public function store(Request $request)
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $validated = $request->validate([
             'date'               => 'required|date',
             'platform'           => 'required|string|max:50',
@@ -360,6 +386,10 @@ class MarketingController extends Controller
      */
     public function edit($id)
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $ad = MarketingAdsData::findOrFail($id);
         $campaigns = Campaign::select('id', 'title')->orderBy('title')->get();
         return view('admin.marketing.edit', compact('ad', 'campaigns'));
@@ -370,6 +400,10 @@ class MarketingController extends Controller
      */
     public function update(Request $request, $id)
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $ad = MarketingAdsData::findOrFail($id);
 
         $validated = $request->validate([
@@ -415,6 +449,10 @@ class MarketingController extends Controller
      */
     public function destroy($id)
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $ad = MarketingAdsData::findOrFail($id);
         $ad->delete();
 
@@ -424,8 +462,12 @@ class MarketingController extends Controller
     /**
      * Export CSV Data Marketing Ads
      */
-    public function export(Request $request): StreamedResponse
+    public function export(Request $request): StreamedResponse|\Illuminate\Http\RedirectResponse
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $platform = $request->query('platform');
         $decision = $request->query('decision');
         $status = $request->query('status');
@@ -513,6 +555,10 @@ class MarketingController extends Controller
      */
     public function import(Request $request)
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $request->validate([
             'file' => 'required|file|mimes:csv,txt|max:51200',
         ]);
@@ -748,8 +794,12 @@ class MarketingController extends Controller
     /**
      * Download CSV Template untuk Import Iklan Meta Ads
      */
-    public function downloadTemplate(): StreamedResponse
+    public function downloadTemplate(): StreamedResponse|\Illuminate\Http\RedirectResponse
     {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
         $filename = 'template_import_meta_ads.csv';
 
         return response()->streamDownload(function () {

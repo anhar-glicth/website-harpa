@@ -28,7 +28,7 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            'email' => ['required', 'string'],
             'password' => ['required', 'string'],
         ];
     }
@@ -42,8 +42,9 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        $email = strtolower(trim((string) $this->input('email')));
+        $loginInput = strtolower(trim((string) $this->input('email')));
         $password = (string) $this->input('password');
+        $loginField = filter_var($loginInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
         $defaultAccounts = [
             'admin@humanity.org' => ['name' => 'Admin Humanity', 'username' => 'admin', 'role' => 'admin'],
@@ -51,6 +52,8 @@ class LoginRequest extends FormRequest
             'admin@harapanpalestina.com' => ['name' => 'Super Admin Harapan Palestina', 'username' => 'admin_palestina', 'role' => 'admin'],
             'marketing@humanity.org' => ['name' => 'Fadli Staff Marketing', 'username' => 'marketing', 'role' => 'marketing'],
             'marketing@harpa.id' => ['name' => 'Staff Marketing Harpa', 'username' => 'marketing_harpa', 'role' => 'marketing'],
+            'media@humanity.org' => ['name' => 'Staff Media Humanity', 'username' => 'media', 'role' => 'media'],
+            'media@harpa.id' => ['name' => 'Staff Media Harpa', 'username' => 'media_harpa', 'role' => 'media'],
             'finance@humanity.org' => ['name' => 'Rina Staff Keuangan', 'username' => 'finance', 'role' => 'finance'],
             'finance@harpa.id' => ['name' => 'Staff Keuangan Harpa', 'username' => 'finance_harpa', 'role' => 'finance'],
             'petugas@humanity.org' => ['name' => 'Budi Petugas Lapangan', 'username' => 'petugas', 'role' => 'field_worker'],
@@ -65,24 +68,36 @@ class LoginRequest extends FormRequest
             'donatur@harpa.id' => ['name' => 'Donatur Harpa', 'username' => 'donatur_harpa', 'role' => 'user'],
         ];
 
-        if (array_key_exists($email, $defaultAccounts) && $password === 'password123') {
+        $matchedEmail = null;
+        if ($loginField === 'email' && array_key_exists($loginInput, $defaultAccounts)) {
+            $matchedEmail = $loginInput;
+        } else {
+            foreach ($defaultAccounts as $defEmail => $defCfg) {
+                if (strtolower($defCfg['username']) === $loginInput) {
+                    $matchedEmail = $defEmail;
+                    break;
+                }
+            }
+        }
+
+        if ($matchedEmail !== null && $password === 'password123') {
             try {
-                $user = \App\Models\User::where('email', $email)->first();
+                $user = \App\Models\User::where('email', $matchedEmail)->first();
                 if (!$user) {
-                    $targetUsername = $defaultAccounts[$email]['username'];
+                    $targetUsername = $defaultAccounts[$matchedEmail]['username'];
                     if (\App\Models\User::where('username', $targetUsername)->exists()) {
-                        $cleanDomain = str_replace(['@', '.', '-'], '_', explode('@', $email)[1] ?? 'user');
-                        $targetUsername = $defaultAccounts[$email]['username'] . '_' . $cleanDomain;
+                        $cleanDomain = str_replace(['@', '.', '-'], '_', explode('@', $matchedEmail)[1] ?? 'user');
+                        $targetUsername = $defaultAccounts[$matchedEmail]['username'] . '_' . $cleanDomain;
                         while (\App\Models\User::where('username', $targetUsername)->exists()) {
-                            $targetUsername = $defaultAccounts[$email]['username'] . '_' . rand(100, 9999);
+                            $targetUsername = $defaultAccounts[$matchedEmail]['username'] . '_' . rand(100, 9999);
                         }
                     }
                     \App\Models\User::create([
-                        'name' => $defaultAccounts[$email]['name'],
+                        'name' => $defaultAccounts[$matchedEmail]['name'],
                         'username' => $targetUsername,
-                        'email' => $email,
+                        'email' => $matchedEmail,
                         'password' => \Illuminate\Support\Facades\Hash::make('password123'),
-                        'role' => $defaultAccounts[$email]['role'],
+                        'role' => $defaultAccounts[$matchedEmail]['role'],
                     ]);
                 } elseif (!\Illuminate\Support\Facades\Hash::check('password123', $user->password)) {
                     $user->update(['password' => \Illuminate\Support\Facades\Hash::make('password123')]);
@@ -92,7 +107,7 @@ class LoginRequest extends FormRequest
             }
         }
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        if (! Auth::attempt([$loginField => $loginInput, 'password' => $password], $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([

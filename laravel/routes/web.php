@@ -248,7 +248,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/settings', [HarpaDataController::class, 'updateSettings'])->name('settings.update');
     });
 
-    // Marketing & Meta Ads Routes (Super Admin & Staff Marketing)
+    // Pengaturan Web & Konten Publik (Super Admin & Staff Media)
+    Route::get('/admin/settings', [AdminController::class, 'settings'])->name('admin.settings');
+    Route::post('/admin/settings/update', [AdminController::class, 'updateSettings'])->name('admin.settings.update');
+
+    // Marketing & Meta Ads Routes (Super Admin, Staff Marketing & Staff Media)
     Route::prefix('admin/marketing')->name('admin.marketing.')->group(function () {
         Route::get('/dashboard', [MarketingController::class, 'dashboard'])->name('dashboard');
         Route::get('/ads', [MarketingController::class, 'index'])->name('index');
@@ -282,8 +286,6 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
         Route::get('/admin/performance', [AdminController::class, 'performanceList'])->name('admin.performance');
 
-        Route::get('/admin/settings', [AdminController::class, 'settings'])->name('admin.settings');
-        Route::post('/admin/settings/update', [AdminController::class, 'updateSettings'])->name('admin.settings.update');
         Route::post('/admin/transactions/bulk-delete', [AdminController::class, 'bulkDeleteTransactions'])->name('admin.transactions.bulk_delete');
         Route::post('/admin/harpa/import-donasi/batch-delete', [HarpaDataController::class, 'deleteDonationBatch'])->name('admin.harpa.import_donasi.batch_delete');
         Route::get('/admin/system-migrate', function () {
@@ -342,6 +344,8 @@ Route::get('/init-roles', function () {
         ['name' => 'Operator Data Entry Harpa', 'username' => 'operator_harpa', 'email' => 'operator@harpa.id', 'role' => 'operator'],
         ['name' => 'Fadli Staff Marketing', 'username' => 'marketing', 'email' => 'marketing@humanity.org', 'role' => 'marketing'],
         ['name' => 'Staff Marketing Harpa', 'username' => 'marketing_harpa', 'email' => 'marketing@harpa.id', 'role' => 'marketing'],
+        ['name' => 'Staff Media Humanity', 'username' => 'media', 'email' => 'media@humanity.org', 'role' => 'media'],
+        ['name' => 'Staff Media Harpa', 'username' => 'media_harpa', 'email' => 'media@harpa.id', 'role' => 'media'],
         ['name' => 'Ahmad Donatur', 'username' => 'donatur', 'email' => 'donatur@humanity.org', 'role' => 'user'],
         ['name' => 'Donatur Harpa', 'username' => 'donatur_harpa', 'email' => 'donatur@harpa.id', 'role' => 'user'],
     ];

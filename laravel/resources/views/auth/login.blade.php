@@ -12,19 +12,20 @@
         @csrf
 
         <div class="space-y-1.5">
-            <label for="email" class="block text-xs font-bold uppercase tracking-wider text-slate-700">Alamat Email</label>
+            <label for="email" class="block text-xs font-bold uppercase tracking-wider text-slate-700">Email atau Username</label>
             <div class="relative">
                 <span class="absolute inset-y-0 left-0 flex items-center pl-4 text-slate-500">
-                    <i class="fa-solid fa-envelope text-xs" aria-hidden="true"></i>
+                    <i class="fa-solid fa-user text-xs" aria-hidden="true"></i>
                 </span>
                 <input 
                     id="email" 
-                    type="email" 
+                    type="text" 
                     name="email" 
                     value="{{ old('email') }}" 
                     required 
                     autofocus 
-                    placeholder="nama@email.com"
+                    autocomplete="username"
+                    placeholder="nama@harpa.id atau username"
                     class="w-full bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl pl-10 pr-4 py-3 text-xs font-bold text-slate-900 placeholder-slate-500 transition-colors"
                 >
             </div>
