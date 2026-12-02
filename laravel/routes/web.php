@@ -60,111 +60,148 @@ Route::middleware(['auth'])->group(function () {
 // Admin Protected Routes
 Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/admin/dashboard', [AdminController::class, 'dashboard'])->name('admin.dashboard');
-    Route::get('/admin/analytics', [AdminController::class, 'analytics'])->name('admin.analytics');
-    Route::get('/admin/campaigns', [AdminController::class, 'campaigns'])->name('admin.campaigns');
-    Route::post('/admin/campaigns/store', [AdminController::class, 'storeCampaign'])->name('admin.campaigns.store');
-    Route::put('/admin/campaigns/{id}/update', [AdminController::class, 'updateCampaign'])->name('admin.campaigns.update');
-    Route::post('/admin/campaigns/{id}/update', [AdminController::class, 'updateCampaign'])->name('admin.campaigns.update.post');
-    Route::delete('/admin/campaigns/{id}/delete', [AdminController::class, 'deleteCampaign'])->name('admin.campaigns.delete');
-    Route::post('/admin/campaigns/{id}/approve', [AdminController::class, 'approveCampaign'])->name('admin.campaigns.approve');
-    Route::post('/admin/campaigns/{id}/reject', [AdminController::class, 'rejectCampaign'])->name('admin.campaigns.reject');
-    Route::get('/admin/donations', [AdminController::class, 'donations'])->name('admin.donations');
-    Route::post('/admin/donations/{id}/verify', [AdminController::class, 'verifyDonation'])->name('admin.donations.verify');
+    Route::get('/admin/analytics', [AdminController::class, 'analytics'])->middleware('menu:analytics')->name('admin.analytics');
+
+    Route::middleware('menu:campaigns')->group(function () {
+        Route::get('/admin/campaigns', [AdminController::class, 'campaigns'])->name('admin.campaigns');
+        Route::post('/admin/campaigns/store', [AdminController::class, 'storeCampaign'])->name('admin.campaigns.store');
+        Route::put('/admin/campaigns/{id}/update', [AdminController::class, 'updateCampaign'])->name('admin.campaigns.update');
+        Route::post('/admin/campaigns/{id}/update', [AdminController::class, 'updateCampaign'])->name('admin.campaigns.update.post');
+        Route::delete('/admin/campaigns/{id}/delete', [AdminController::class, 'deleteCampaign'])->name('admin.campaigns.delete');
+        Route::post('/admin/campaigns/{id}/approve', [AdminController::class, 'approveCampaign'])->name('admin.campaigns.approve');
+        Route::post('/admin/campaigns/{id}/reject', [AdminController::class, 'rejectCampaign'])->name('admin.campaigns.reject');
+    });
+
+    Route::middleware('menu:donations')->group(function () {
+        Route::get('/admin/donations', [AdminController::class, 'donations'])->name('admin.donations');
+        Route::post('/admin/donations/{id}/verify', [AdminController::class, 'verifyDonation'])->name('admin.donations.verify');
+    });
     
     // Distribusi Management Routes
-    Route::get('/admin/distribution-dashboard', [AdminController::class, 'distributionDashboard'])->name('admin.distribution_dashboard');
-    Route::get('/admin/distributions', [AdminController::class, 'distributions'])->name('admin.distributions');
-    Route::post('/admin/distributions/store', [AdminController::class, 'storeDistribution'])->name('admin.distributions.store');
-    Route::put('/admin/distributions/{id}/update', [AdminController::class, 'updateDistribution'])->name('admin.distributions.update');
-    Route::delete('/admin/distributions/{id}/delete', [AdminController::class, 'deleteDistribution'])->name('admin.distributions.delete');
-    Route::get('/admin/distributions/export', [AdminController::class, 'exportDistributions'])->name('admin.distributions.export');
-    Route::get('/admin/distributions/template', [AdminController::class, 'downloadDistributionsTemplate'])->name('admin.distributions.template');
-    Route::post('/admin/distributions/import', [AdminController::class, 'importDistributions'])->name('admin.distributions.import');
+    Route::get('/admin/distribution-dashboard', [AdminController::class, 'distributionDashboard'])->middleware('menu:distribution_dashboard')->name('admin.distribution_dashboard');
+    Route::middleware('menu:distributions')->group(function () {
+        Route::get('/admin/distributions', [AdminController::class, 'distributions'])->name('admin.distributions');
+        Route::post('/admin/distributions/store', [AdminController::class, 'storeDistribution'])->name('admin.distributions.store');
+        Route::put('/admin/distributions/{id}/update', [AdminController::class, 'updateDistribution'])->name('admin.distributions.update');
+        Route::delete('/admin/distributions/{id}/delete', [AdminController::class, 'deleteDistribution'])->name('admin.distributions.delete');
+        Route::get('/admin/distributions/export', [AdminController::class, 'exportDistributions'])->name('admin.distributions.export');
+        Route::get('/admin/distributions/template', [AdminController::class, 'downloadDistributionsTemplate'])->name('admin.distributions.template');
+        Route::post('/admin/distributions/import', [AdminController::class, 'importDistributions'])->name('admin.distributions.import');
+    });
+
     // Master Kantor Routes
-    Route::get('/admin/offices', [AdminController::class, 'officesList'])->name('admin.offices');
-    Route::post('/admin/offices/store', [AdminController::class, 'storeOffice'])->name('admin.offices.store');
-    Route::put('/admin/offices/{id}/update', [AdminController::class, 'updateOffice'])->name('admin.offices.update');
-    Route::delete('/admin/offices/{id}/delete', [AdminController::class, 'deleteOffice'])->name('admin.offices.delete');
-    Route::get('/admin/offices/export', [AdminController::class, 'exportOffices'])->name('admin.offices.export');
+    Route::middleware('menu:offices')->group(function () {
+        Route::get('/admin/offices', [AdminController::class, 'officesList'])->name('admin.offices');
+        Route::post('/admin/offices/store', [AdminController::class, 'storeOffice'])->name('admin.offices.store');
+        Route::put('/admin/offices/{id}/update', [AdminController::class, 'updateOffice'])->name('admin.offices.update');
+        Route::delete('/admin/offices/{id}/delete', [AdminController::class, 'deleteOffice'])->name('admin.offices.delete');
+        Route::get('/admin/offices/export', [AdminController::class, 'exportOffices'])->name('admin.offices.export');
+    });
     
     // Master Channel Donasi Routes
-    Route::get('/admin/donor-channels', [AdminController::class, 'donorChannelsList'])->name('admin.donor_channels');
-    Route::post('/admin/donor-channels/store', [AdminController::class, 'storeDonorChannel'])->name('admin.donor_channels.store');
-    Route::put('/admin/donor-channels/{id}/update', [AdminController::class, 'updateDonorChannel'])->name('admin.donor_channels.update');
-    Route::delete('/admin/donor-channels/{id}/delete', [AdminController::class, 'deleteDonorChannel'])->name('admin.donor_channels.delete');
+    Route::middleware('menu:donor_channels')->group(function () {
+        Route::get('/admin/donor-channels', [AdminController::class, 'donorChannelsList'])->name('admin.donor_channels');
+        Route::post('/admin/donor-channels/store', [AdminController::class, 'storeDonorChannel'])->name('admin.donor_channels.store');
+        Route::put('/admin/donor-channels/{id}/update', [AdminController::class, 'updateDonorChannel'])->name('admin.donor_channels.update');
+        Route::delete('/admin/donor-channels/{id}/delete', [AdminController::class, 'deleteDonorChannel'])->name('admin.donor_channels.delete');
+    });
 
     // Master Rumpun Program Routes
-    Route::get('/admin/program-groups', [AdminController::class, 'programGroupsList'])->name('admin.program_groups');
-    Route::post('/admin/program-groups/store', [AdminController::class, 'storeProgramGroup'])->name('admin.program_groups.store');
-    Route::put('/admin/program-groups/{id}/update', [AdminController::class, 'updateProgramGroup'])->name('admin.program_groups.update');
-    Route::delete('/admin/program-groups/{id}/delete', [AdminController::class, 'deleteProgramGroup'])->name('admin.program_groups.delete');
+    Route::middleware('menu:program_groups')->group(function () {
+        Route::get('/admin/program-groups', [AdminController::class, 'programGroupsList'])->name('admin.program_groups');
+        Route::post('/admin/program-groups/store', [AdminController::class, 'storeProgramGroup'])->name('admin.program_groups.store');
+        Route::put('/admin/program-groups/{id}/update', [AdminController::class, 'updateProgramGroup'])->name('admin.program_groups.update');
+        Route::delete('/admin/program-groups/{id}/delete', [AdminController::class, 'deleteProgramGroup'])->name('admin.program_groups.delete');
+    });
 
     // Master Program Routes
-    Route::get('/admin/programs', [AdminController::class, 'programList'])->name('admin.programs');
-    Route::post('/admin/programs/store', [AdminController::class, 'storeProgram'])->name('admin.programs.store');
-    Route::put('/admin/programs/{id}/update', [AdminController::class, 'updateProgram'])->name('admin.programs.update');
-    Route::delete('/admin/programs/{id}/delete', [AdminController::class, 'deleteProgram'])->name('admin.programs.delete');
+    Route::middleware('menu:programs')->group(function () {
+        Route::get('/admin/programs', [AdminController::class, 'programList'])->name('admin.programs');
+        Route::post('/admin/programs/store', [AdminController::class, 'storeProgram'])->name('admin.programs.store');
+        Route::put('/admin/programs/{id}/update', [AdminController::class, 'updateProgram'])->name('admin.programs.update');
+        Route::delete('/admin/programs/{id}/delete', [AdminController::class, 'deleteProgram'])->name('admin.programs.delete');
+    });
 
     // Master Via Bayar Routes
-    Route::get('/admin/payment-via', [AdminController::class, 'paymentViaList'])->name('admin.payment_via');
-    Route::post('/admin/payment-via/store', [AdminController::class, 'storePaymentVia'])->name('admin.payment_via.store');
-    Route::put('/admin/payment-via/{id}/update', [AdminController::class, 'updatePaymentVia'])->name('admin.payment_via.update');
-    Route::delete('/admin/payment-via/{id}/delete', [AdminController::class, 'deletePaymentVia'])->name('admin.payment_via.delete');
+    Route::middleware('menu:payment_via')->group(function () {
+        Route::get('/admin/payment-via', [AdminController::class, 'paymentViaList'])->name('admin.payment_via');
+        Route::post('/admin/payment-via/store', [AdminController::class, 'storePaymentVia'])->name('admin.payment_via.store');
+        Route::put('/admin/payment-via/{id}/update', [AdminController::class, 'updatePaymentVia'])->name('admin.payment_via.update');
+        Route::delete('/admin/payment-via/{id}/delete', [AdminController::class, 'deletePaymentVia'])->name('admin.payment_via.delete');
+    });
 
     // Master Media Prospek Routes
-    Route::get('/admin/prospect-media', [AdminController::class, 'prospectMediaList'])->name('admin.prospect_media');
-    Route::post('/admin/prospect-media/store', [AdminController::class, 'storeProspectMedia'])->name('admin.prospect_media.store');
-    Route::put('/admin/prospect-media/{id}/update', [AdminController::class, 'updateProspectMedia'])->name('admin.prospect_media.update');
-    Route::delete('/admin/prospect-media/{id}/delete', [AdminController::class, 'deleteProspectMedia'])->name('admin.prospect_media.delete');
+    Route::middleware('menu:prospect_media')->group(function () {
+        Route::get('/admin/prospect-media', [AdminController::class, 'prospectMediaList'])->name('admin.prospect_media');
+        Route::post('/admin/prospect-media/store', [AdminController::class, 'storeProspectMedia'])->name('admin.prospect_media.store');
+        Route::put('/admin/prospect-media/{id}/update', [AdminController::class, 'updateProspectMedia'])->name('admin.prospect_media.update');
+        Route::delete('/admin/prospect-media/{id}/delete', [AdminController::class, 'deleteProspectMedia'])->name('admin.prospect_media.delete');
+    });
 
     // Master Metode Prospek Routes
-    Route::get('/admin/prospect-methods', [AdminController::class, 'prospectMethodsList'])->name('admin.prospect_methods');
-    Route::post('/admin/prospect-methods/store', [AdminController::class, 'storeProspectMethod'])->name('admin.prospect_methods.store');
-    Route::put('/admin/prospect-methods/{id}/update', [AdminController::class, 'updateProspectMethod'])->name('admin.prospect_methods.update');
-    Route::delete('/admin/prospect-methods/{id}/delete', [AdminController::class, 'deleteProspectMethod'])->name('admin.prospect_methods.delete');
+    Route::middleware('menu:prospect_methods')->group(function () {
+        Route::get('/admin/prospect-methods', [AdminController::class, 'prospectMethodsList'])->name('admin.prospect_methods');
+        Route::post('/admin/prospect-methods/store', [AdminController::class, 'storeProspectMethod'])->name('admin.prospect_methods.store');
+        Route::put('/admin/prospect-methods/{id}/update', [AdminController::class, 'updateProspectMethod'])->name('admin.prospect_methods.update');
+        Route::delete('/admin/prospect-methods/{id}/delete', [AdminController::class, 'deleteProspectMethod'])->name('admin.prospect_methods.delete');
+    });
 
     // Master Jenis Prospek Routes
-    Route::get('/admin/prospect-types', [AdminController::class, 'prospectTypesList'])->name('admin.prospect_types');
-    Route::post('/admin/prospect-types/store', [AdminController::class, 'storeProspectType'])->name('admin.prospect_types.store');
-    Route::put('/admin/prospect-types/{id}/update', [AdminController::class, 'updateProspectType'])->name('admin.prospect_types.update');
-    Route::delete('/admin/prospect-types/{id}/delete', [AdminController::class, 'deleteProspectType'])->name('admin.prospect_types.delete');
+    Route::middleware('menu:prospect_types')->group(function () {
+        Route::get('/admin/prospect-types', [AdminController::class, 'prospectTypesList'])->name('admin.prospect_types');
+        Route::post('/admin/prospect-types/store', [AdminController::class, 'storeProspectType'])->name('admin.prospect_types.store');
+        Route::put('/admin/prospect-types/{id}/update', [AdminController::class, 'updateProspectType'])->name('admin.prospect_types.update');
+        Route::delete('/admin/prospect-types/{id}/delete', [AdminController::class, 'deleteProspectType'])->name('admin.prospect_types.delete');
+    });
 
     // Master Fundraiser Routes
-    Route::get('/admin/fundraisers', [AdminController::class, 'fundraisersList'])->name('admin.fundraisers');
-    Route::post('/admin/fundraisers/store', [AdminController::class, 'storeFundraiser'])->name('admin.fundraisers.store');
-    Route::put('/admin/fundraisers/{id}/update', [AdminController::class, 'updateFundraiser'])->name('admin.fundraisers.update');
-    Route::delete('/admin/fundraisers/{id}/delete', [AdminController::class, 'deleteFundraiser'])->name('admin.fundraisers.delete');
+    Route::middleware('menu:fundraisers')->group(function () {
+        Route::get('/admin/fundraisers', [AdminController::class, 'fundraisersList'])->name('admin.fundraisers');
+        Route::post('/admin/fundraisers/store', [AdminController::class, 'storeFundraiser'])->name('admin.fundraisers.store');
+        Route::put('/admin/fundraisers/{id}/update', [AdminController::class, 'updateFundraiser'])->name('admin.fundraisers.update');
+        Route::delete('/admin/fundraisers/{id}/delete', [AdminController::class, 'deleteFundraiser'])->name('admin.fundraisers.delete');
+    });
 
     // Master Respon Prospek Routes
-    Route::get('/admin/prospect-responses', [AdminController::class, 'prospectResponsesList'])->name('admin.prospect_responses');
-    Route::post('/admin/prospect-responses/store', [AdminController::class, 'storeProspectResponseMaster'])->name('admin.prospect_responses.store');
-    Route::put('/admin/prospect-responses/{id}/update', [AdminController::class, 'updateProspectResponseMaster'])->name('admin.prospect_responses.update');
-    Route::delete('/admin/prospect-responses/{id}/delete', [AdminController::class, 'deleteProspectResponseMaster'])->name('admin.prospect_responses.delete');
+    Route::middleware('menu:prospect_responses')->group(function () {
+        Route::get('/admin/prospect-responses', [AdminController::class, 'prospectResponsesList'])->name('admin.prospect_responses');
+        Route::post('/admin/prospect-responses/store', [AdminController::class, 'storeProspectResponseMaster'])->name('admin.prospect_responses.store');
+        Route::put('/admin/prospect-responses/{id}/update', [AdminController::class, 'updateProspectResponseMaster'])->name('admin.prospect_responses.update');
+        Route::delete('/admin/prospect-responses/{id}/delete', [AdminController::class, 'deleteProspectResponseMaster'])->name('admin.prospect_responses.delete');
+    });
 
     // Master Target Routes
-    Route::get('/admin/targets', [AdminController::class, 'targetsList'])->name('admin.targets');
-    Route::post('/admin/targets/store', [AdminController::class, 'storeTarget'])->name('admin.targets.store');
-    Route::put('/admin/targets/{id}/update', [AdminController::class, 'updateTarget'])->name('admin.targets.update');
-    Route::delete('/admin/targets/{id}/delete', [AdminController::class, 'deleteTarget'])->name('admin.targets.delete');
-    Route::get('/admin/targets/export', [AdminController::class, 'exportTargets'])->name('admin.targets.export');
+    Route::middleware('menu:targets')->group(function () {
+        Route::get('/admin/targets', [AdminController::class, 'targetsList'])->name('admin.targets');
+        Route::post('/admin/targets/store', [AdminController::class, 'storeTarget'])->name('admin.targets.store');
+        Route::put('/admin/targets/{id}/update', [AdminController::class, 'updateTarget'])->name('admin.targets.update');
+        Route::delete('/admin/targets/{id}/delete', [AdminController::class, 'deleteTarget'])->name('admin.targets.delete');
+        Route::get('/admin/targets/export', [AdminController::class, 'exportTargets'])->name('admin.targets.export');
+    });
 
     // Master Badge Penghargaan Donatur
-    Route::get('/admin/donor-badges', [AdminController::class, 'donorBadgesList'])->name('admin.donor_badges');
-    Route::post('/admin/donor-badges/store', [AdminController::class, 'storeDonorBadge'])->name('admin.donor_badges.store');
-    Route::put('/admin/donor-badges/{id}/update', [AdminController::class, 'updateDonorBadge'])->name('admin.donor_badges.update');
-    Route::delete('/admin/donor-badges/{id}/delete', [AdminController::class, 'deleteDonorBadge'])->name('admin.donor_badges.delete');
+    Route::middleware('menu:donor_badges')->group(function () {
+        Route::get('/admin/donor-badges', [AdminController::class, 'donorBadgesList'])->name('admin.donor_badges');
+        Route::post('/admin/donor-badges/store', [AdminController::class, 'storeDonorBadge'])->name('admin.donor_badges.store');
+        Route::put('/admin/donor-badges/{id}/update', [AdminController::class, 'updateDonorBadge'])->name('admin.donor_badges.update');
+        Route::delete('/admin/donor-badges/{id}/delete', [AdminController::class, 'deleteDonorBadge'])->name('admin.donor_badges.delete');
+    });
     
     // Global Staff Monitoring Routes
-    Route::get('/admin/attendance', [AdminController::class, 'attendanceList'])->name('admin.attendance');
-    Route::get('/admin/attendance/export', [AdminController::class, 'exportAttendance'])->name('admin.attendance.export');
-    Route::get('/admin/tasks', [AdminController::class, 'taskList'])->name('admin.tasks');
-    Route::post('/admin/tasks/store', [AdminController::class, 'storeTask'])->name('admin.tasks.store');
-    Route::post('/admin/tasks/{id}/move', [AdminController::class, 'moveTask'])->name('admin.tasks.move');
-    Route::post('/admin/tasks/archive-completed', [AdminController::class, 'archiveCompletedTasks'])->name('admin.tasks.archive_completed');
-    Route::post('/admin/tasks/{id}/archive', [AdminController::class, 'archiveTask'])->name('admin.tasks.archive');
-    Route::post('/admin/tasks/{id}/restore', [AdminController::class, 'restoreTask'])->name('admin.tasks.restore');
-    Route::delete('/admin/tasks/{id}/delete', [AdminController::class, 'deleteTask'])->name('admin.tasks.delete');
-    Route::get('/admin/tasks/export', [AdminController::class, 'exportTasks'])->name('admin.tasks.export');
+    Route::middleware('menu:attendance')->group(function () {
+        Route::get('/admin/attendance', [AdminController::class, 'attendanceList'])->name('admin.attendance');
+        Route::get('/admin/attendance/export', [AdminController::class, 'exportAttendance'])->name('admin.attendance.export');
+    });
+    Route::middleware('menu:tasks')->group(function () {
+        Route::get('/admin/tasks', [AdminController::class, 'taskList'])->name('admin.tasks');
+        Route::post('/admin/tasks/store', [AdminController::class, 'storeTask'])->name('admin.tasks.store');
+        Route::post('/admin/tasks/{id}/move', [AdminController::class, 'moveTask'])->name('admin.tasks.move');
+        Route::post('/admin/tasks/archive-completed', [AdminController::class, 'archiveCompletedTasks'])->name('admin.tasks.archive_completed');
+        Route::post('/admin/tasks/{id}/archive', [AdminController::class, 'archiveTask'])->name('admin.tasks.archive');
+        Route::post('/admin/tasks/{id}/restore', [AdminController::class, 'restoreTask'])->name('admin.tasks.restore');
+        Route::delete('/admin/tasks/{id}/delete', [AdminController::class, 'deleteTask'])->name('admin.tasks.delete');
+        Route::get('/admin/tasks/export', [AdminController::class, 'exportTasks'])->name('admin.tasks.export');
+    });
 
     // Personal Attendance & Todo Routes
     Route::post('/attendance', [FieldController::class, 'attendanceStore'])->name('attendance.store');
@@ -176,46 +213,57 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::delete('/todo/{id}/delete', [AdminController::class, 'deleteTask'])->name('todo.delete');
     
     // Transaction Management Routes
-    Route::get('/admin/donors-list', [AdminController::class, 'donorsList'])->name('admin.donors_list');
-    Route::post('/admin/donors/store', [AdminController::class, 'storeDonor'])->name('admin.donors.store');
-    Route::put('/admin/donors/{id}/update', [AdminController::class, 'updateDonor'])->name('admin.donors.update');
-    Route::delete('/admin/donors/{id}/delete', [AdminController::class, 'deleteDonor'])->name('admin.donors.delete');
-    Route::get('/admin/donors/export', [AdminController::class, 'exportDonors'])->name('admin.donors.export');
-    Route::get('/admin/donors/template', [AdminController::class, 'downloadDonorsTemplate'])->name('admin.donors.template');
-    Route::post('/admin/donors/import', [AdminController::class, 'importDonors'])->name('admin.donors.import');
-    Route::get('/admin/donors-batch-receipt', [AdminController::class, 'donorsBatchReceipt'])->name('admin.donors.batch_receipt');
-    Route::get('/admin/donors/{id}/receipt', [AdminController::class, 'donorReceipt'])->name('admin.donors.receipt');
-    Route::get('/admin/donors/sync-harpa', [AdminController::class, 'syncHarpaDonors'])->name('admin.donors.sync_harpa');
+    Route::middleware('menu:donors_list')->group(function () {
+        Route::get('/admin/donors-list', [AdminController::class, 'donorsList'])->name('admin.donors_list');
+        Route::post('/admin/donors/store', [AdminController::class, 'storeDonor'])->name('admin.donors.store');
+        Route::put('/admin/donors/{id}/update', [AdminController::class, 'updateDonor'])->name('admin.donors.update');
+        Route::delete('/admin/donors/{id}/delete', [AdminController::class, 'deleteDonor'])->name('admin.donors.delete');
+        Route::get('/admin/donors/export', [AdminController::class, 'exportDonors'])->name('admin.donors.export');
+        Route::get('/admin/donors/template', [AdminController::class, 'downloadDonorsTemplate'])->name('admin.donors.template');
+        Route::post('/admin/donors/import', [AdminController::class, 'importDonors'])->name('admin.donors.import');
+        Route::get('/admin/donors-batch-receipt', [AdminController::class, 'donorsBatchReceipt'])->name('admin.donors.batch_receipt');
+        Route::get('/admin/donors/{id}/receipt', [AdminController::class, 'donorReceipt'])->name('admin.donors.receipt');
+        Route::get('/admin/donors/sync-harpa', [AdminController::class, 'syncHarpaDonors'])->name('admin.donors.sync_harpa');
+    });
 
-    Route::get('/admin/transactions-list', [AdminController::class, 'transactionsList'])->name('admin.transactions_list');
-    Route::post('/admin/transactions/store', [AdminController::class, 'storeTransaction'])->name('admin.transactions.store');
-    Route::put('/admin/transactions/{id}/update', [AdminController::class, 'updateTransaction'])->name('admin.transactions.update');
-    Route::match(['get', 'post', 'delete'], '/admin/transactions/{id}/delete', [AdminController::class, 'deleteTransaction'])->name('admin.transactions.delete');
-    Route::get('/admin/transactions/export', [AdminController::class, 'exportTransactions'])->name('admin.transactions.export');
-    Route::post('/admin/transactions/import', [AdminController::class, 'importTransactions'])->name('admin.transactions.import');
-    Route::get('/admin/transactions/template', [AdminController::class, 'downloadTransactionsTemplate'])->name('admin.transactions.template');
-    Route::get('/admin/transactions-batch-receipt', [AdminController::class, 'transactionsBatchReceipt'])->name('admin.transactions.batch_receipt');
-    Route::get('/admin/transactions/{id}/receipt', [AdminController::class, 'transactionReceipt'])->name('admin.transactions.receipt');
-    Route::get('/admin/prospects-list', [AdminController::class, 'prospectsList'])->name('admin.prospects_list');
-    Route::post('/admin/prospects/store', [AdminController::class, 'storeProspect'])->name('admin.prospects.store');
-    Route::put('/admin/prospects/{id}/update', [AdminController::class, 'updateProspect'])->name('admin.prospects.update');
-    Route::delete('/admin/prospects/{id}/delete', [AdminController::class, 'deleteProspect'])->name('admin.prospects.delete');
-    Route::get('/admin/prospects/export', [AdminController::class, 'exportProspects'])->name('admin.prospects.export');
-    Route::get('/admin/prospects/template', [AdminController::class, 'downloadProspectsTemplate'])->name('admin.prospects.template');
-    Route::post('/admin/prospects/import', [AdminController::class, 'importProspects'])->name('admin.prospects.import');
-    Route::get('/admin/potential-donors', [AdminController::class, 'potentialDonors'])->name('admin.potential_donors');
-    Route::post('/admin/potential-donors/store', [AdminController::class, 'storePotentialDonor'])->name('admin.potential_donors.store');
-    Route::put('/admin/potential-donors/{id}/update', [AdminController::class, 'updatePotentialDonor'])->name('admin.potential_donors.update');
-    Route::delete('/admin/potential-donors/{id}/delete', [AdminController::class, 'deletePotentialDonor'])->name('admin.potential_donors.delete');
-    Route::post('/admin/potential-donors/{id}/set-donor', [AdminController::class, 'setAsDonor'])->name('admin.potential_donors.set_donor');
-    Route::get('/admin/potential-donors/export', [AdminController::class, 'exportPotentialDonors'])->name('admin.potential_donors.export');
-    Route::get('/admin/potential-donors/template', [AdminController::class, 'downloadPotentialDonorsTemplate'])->name('admin.potential_donors.template');
-    Route::post('/admin/potential-donors/import', [AdminController::class, 'importPotentialDonors'])->name('admin.potential_donors.import');
-    Route::get('/admin/transactions-dashboard', [AdminController::class, 'transactionsDashboard'])->name('admin.transactions_dashboard');
-    Route::get('/admin/donors-dashboard', [AdminController::class, 'donorsDashboard'])->name('admin.donors_dashboard');
-    Route::get('/admin/prospects-dashboard', [AdminController::class, 'prospectsDashboard'])->name('admin.prospects_dashboard');
-    Route::get('/admin/target-vs-achievement', [AdminController::class, 'targetVsAchievementDashboard'])->name('admin.target_vs_achievement');
-    Route::get('/admin/rfm-dashboard', [AdminController::class, 'rfmDashboard'])->name('admin.rfm_dashboard');
+    Route::middleware('menu:transactions_list')->group(function () {
+        Route::get('/admin/transactions-list', [AdminController::class, 'transactionsList'])->name('admin.transactions_list');
+        Route::post('/admin/transactions/store', [AdminController::class, 'storeTransaction'])->name('admin.transactions.store');
+        Route::put('/admin/transactions/{id}/update', [AdminController::class, 'updateTransaction'])->name('admin.transactions.update');
+        Route::match(['get', 'post', 'delete'], '/admin/transactions/{id}/delete', [AdminController::class, 'deleteTransaction'])->name('admin.transactions.delete');
+        Route::get('/admin/transactions/export', [AdminController::class, 'exportTransactions'])->name('admin.transactions.export');
+        Route::post('/admin/transactions/import', [AdminController::class, 'importTransactions'])->name('admin.transactions.import');
+        Route::get('/admin/transactions/template', [AdminController::class, 'downloadTransactionsTemplate'])->name('admin.transactions.template');
+        Route::get('/admin/transactions-batch-receipt', [AdminController::class, 'transactionsBatchReceipt'])->name('admin.transactions.batch_receipt');
+        Route::get('/admin/transactions/{id}/receipt', [AdminController::class, 'transactionReceipt'])->name('admin.transactions.receipt');
+    });
+
+    Route::middleware('menu:prospects_list')->group(function () {
+        Route::get('/admin/prospects-list', [AdminController::class, 'prospectsList'])->name('admin.prospects_list');
+        Route::post('/admin/prospects/store', [AdminController::class, 'storeProspect'])->name('admin.prospects.store');
+        Route::put('/admin/prospects/{id}/update', [AdminController::class, 'updateProspect'])->name('admin.prospects.update');
+        Route::delete('/admin/prospects/{id}/delete', [AdminController::class, 'deleteProspect'])->name('admin.prospects.delete');
+        Route::get('/admin/prospects/export', [AdminController::class, 'exportProspects'])->name('admin.prospects.export');
+        Route::get('/admin/prospects/template', [AdminController::class, 'downloadProspectsTemplate'])->name('admin.prospects.template');
+        Route::post('/admin/prospects/import', [AdminController::class, 'importProspects'])->name('admin.prospects.import');
+    });
+
+    Route::middleware('menu:potential_donors')->group(function () {
+        Route::get('/admin/potential-donors', [AdminController::class, 'potentialDonors'])->name('admin.potential_donors');
+        Route::post('/admin/potential-donors/store', [AdminController::class, 'storePotentialDonor'])->name('admin.potential_donors.store');
+        Route::put('/admin/potential-donors/{id}/update', [AdminController::class, 'updatePotentialDonor'])->name('admin.potential_donors.update');
+        Route::delete('/admin/potential-donors/{id}/delete', [AdminController::class, 'deletePotentialDonor'])->name('admin.potential_donors.delete');
+        Route::post('/admin/potential-donors/{id}/set-donor', [AdminController::class, 'setAsDonor'])->name('admin.potential_donors.set_donor');
+        Route::get('/admin/potential-donors/export', [AdminController::class, 'exportPotentialDonors'])->name('admin.potential_donors.export');
+        Route::get('/admin/potential-donors/template', [AdminController::class, 'downloadPotentialDonorsTemplate'])->name('admin.potential_donors.template');
+        Route::post('/admin/potential-donors/import', [AdminController::class, 'importPotentialDonors'])->name('admin.potential_donors.import');
+    });
+
+    Route::get('/admin/transactions-dashboard', [AdminController::class, 'transactionsDashboard'])->middleware('menu:transactions_dashboard')->name('admin.transactions_dashboard');
+    Route::get('/admin/donors-dashboard', [AdminController::class, 'donorsDashboard'])->middleware('menu:donors_dashboard')->name('admin.donors_dashboard');
+    Route::get('/admin/prospects-dashboard', [AdminController::class, 'prospectsDashboard'])->middleware('menu:prospects_dashboard')->name('admin.prospects_dashboard');
+    Route::get('/admin/target-vs-achievement', [AdminController::class, 'targetVsAchievementDashboard'])->middleware('menu:target_vs_achievement')->name('admin.target_vs_achievement');
+    Route::get('/admin/rfm-dashboard', [AdminController::class, 'rfmDashboard'])->middleware('menu:rfm_dashboard')->name('admin.rfm_dashboard');
 
     // Harpa Data Engine Routes (Alur A - F)
     Route::prefix('admin/harpa')->name('admin.harpa.')->group(function () {
