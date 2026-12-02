@@ -832,7 +832,22 @@ class AdminController extends Controller
             'status'            => 'nullable|in:Proses,Tersalur',
         ]);
 
-        $data = $request->all();
+        $data = $request->only([
+            'distribution_code',
+            'program_id',
+            'recipient_name',
+            'pic_name',
+            'pic_phone',
+            'amount',
+            'distribution_date',
+            'notes',
+            'asnaf',
+            'source_of_fund',
+            'pm_count',
+            'city',
+            'province',
+            'status',
+        ]);
         if (empty($data['distribution_code'])) {
             $data['distribution_code'] = 'DIS-' . date('Ym') . '-' . rand(100, 999);
         }
@@ -844,6 +859,12 @@ class AdminController extends Controller
         }
         if (empty($data['program_id'])) {
             $data['program_id'] = null;
+        }
+        if (!isset($data['pm_count']) || $data['pm_count'] === '') {
+            $data['pm_count'] = 1;
+        }
+        if (empty($data['status'])) {
+            $data['status'] = 'Tersalur';
         }
 
         Distribution::create($data);
@@ -864,11 +885,11 @@ class AdminController extends Controller
         }
 
         $name = $request->input('pic_name') ?: $request->input('recipient_name');
-        if ($name) {
-            $request->merge([
-                'pic_name' => $name,
-                'recipient_name' => $name,
-            ]);
+        if ($name && !$request->filled('recipient_name')) {
+            $request->merge(['recipient_name' => $name]);
+        }
+        if ($name && !$request->filled('pic_name')) {
+            $request->merge(['pic_name' => $name]);
         }
 
         $request->validate([
@@ -888,7 +909,25 @@ class AdminController extends Controller
             'status'            => 'nullable|in:Proses,Tersalur',
         ]);
 
-        $data = $request->all();
+        $data = $request->only([
+            'distribution_code',
+            'program_id',
+            'recipient_name',
+            'pic_name',
+            'pic_phone',
+            'amount',
+            'distribution_date',
+            'notes',
+            'asnaf',
+            'source_of_fund',
+            'pm_count',
+            'city',
+            'province',
+            'status',
+        ]);
+        if (empty($data['distribution_code'])) {
+            $data['distribution_code'] = $dis->distribution_code ?: ('DIS-' . $dis->id);
+        }
         if (empty($data['recipient_name'])) {
             $data['recipient_name'] = $data['pic_name'] ?? $dis->recipient_name;
         }
@@ -898,6 +937,8 @@ class AdminController extends Controller
         if (empty($data['program_id'])) {
             $data['program_id'] = null;
         }
+        $data['pm_count'] = ($data['pm_count'] ?? '') !== '' ? (int) $data['pm_count'] : ($dis->pm_count ?? 1);
+        $data['status'] = !empty($data['status']) ? $data['status'] : ($dis->status ?: 'Tersalur');
 
         $dis->update($data);
 
@@ -999,42 +1040,51 @@ class AdminController extends Controller
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM
 
             fputcsv($file, [
-                'No',
                 'ID Penyaluran',
                 'Tgl Penyaluran',
                 'Program',
                 'Nominal',
                 'Nama PIC',
                 'Kontak PIC',
-                'Tgl Insert',
+                'Asnaf',
+                'Sumber Dana',
+                'Jumlah PM',
                 'Kota/Kab',
                 'Provinsi',
+                'Status',
+                'Keterangan',
             ]);
 
             fputcsv($file, [
-                '1',
                 'DIS-' . date('Ym') . '-001',
                 date('Y-m-d'),
                 'Bantuan Pangan Darurat',
                 '5000000',
                 'Ahmad Relawan',
                 '081234567890',
-                date('Y-m-d'),
+                'Fakir',
+                'Infak/Shodaqoh',
+                '150',
                 'Kota Bandung',
                 'Jawa Barat',
+                'Tersalur',
+                'Distribusi paket sembako tahap 1',
             ]);
 
             fputcsv($file, [
-                '2',
                 'DIS-' . date('Ym') . '-002',
                 date('Y-m-d'),
                 'Santunan Anak Yatim',
                 '3500000',
                 'Siti Koordinator',
                 '089876543210',
-                date('Y-m-d'),
+                'Non Asnaf',
+                'Program',
+                '45',
                 'Jakarta Timur',
                 'DKI Jakarta',
+                'Proses',
+                'Penyaluran santunan bulanan',
             ]);
 
             fclose($file);
@@ -1063,39 +1113,88 @@ class AdminController extends Controller
             $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
             $parsed = $dataEngine->readFile($file->getRealPath(), $ext);
 
+            $headers = $parsed['headers'] ?? [];
             $rows = $parsed['rows'] ?? [];
             if (empty($rows)) {
                 return redirect()->back()->with('error', 'File yang diunggah kosong atau tidak memiliki data.');
             }
 
+            $hMap = $this->normalizeHeaderMap($headers);
+            $programs = Program::all(['id', 'name']);
+            $defaultProgramId = $programs->firstWhere('status', 'Aktif')?->id;
+
             $importedCount = 0;
-            $firstProgram = Program::where('status', 'Aktif')->first();
-            $defaultProgramId = $firstProgram ? $firstProgram->id : null;
 
             foreach ($rows as $row) {
                 if (empty($row) || count($row) < 2) continue;
 
-                $code  = !empty($row[1]) ? trim((string)$row[1]) : ('DIS-' . date('Ym') . '-' . rand(100,999));
-                $tgl   = !empty($row[2]) ? date('Y-m-d', strtotime((string)$row[2])) : date('Y-m-d');
-                $nom   = isset($row[4]) && is_numeric(str_replace(['.', ','], '', (string)$row[4])) ? floatval(str_replace(['.', ','], '', (string)$row[4])) : 100000;
-                $pic   = !empty($row[5]) ? trim((string)$row[5]) : 'PIC Penyaluran';
-                $phone = !empty($row[6]) ? trim((string)$row[6]) : '-';
-                $city  = !empty($row[8]) ? trim((string)$row[8]) : '-';
-                $prov  = !empty($row[9]) ? trim((string)$row[9]) : '-';
+                // Support header-based mapping and legacy 10-column template [No, ID Penyaluran, Tgl Penyaluran, Program, Nominal, Nama PIC, Kontak PIC, Tgl Insert, Kota/Kab, Provinsi]
+                $rawCode = $this->rowVal($row, $hMap, ['id_penyaluran', 'kode_penyaluran', 'distribution_code', 'kode', 'id'])
+                    ?? (empty($hMap) ? trim((string) ($row[1] ?? '')) : null);
+                $code = !empty($rawCode) ? $rawCode : ('DIS-' . date('Ym') . '-' . rand(100, 999));
 
-                if ($code === 'TOTAL' || $code === 'No' || $code === 'ID Penyaluran') continue;
+                if (in_array(strtoupper($code), ['TOTAL', 'NO', 'ID PENYALURAN'], true)) continue;
+
+                $rawTgl = $this->rowVal($row, $hMap, ['tgl_penyaluran', 'tanggal_penyaluran', 'distribution_date', 'tanggal', 'tgl'])
+                    ?? (empty($hMap) ? trim((string) ($row[2] ?? '')) : null);
+                $tgl = $this->parseFlexibleDateString($rawTgl, date('Y-m-d'));
+
+                $progName = $this->rowVal($row, $hMap, ['program', 'master_program', 'nama_program', 'program_id'])
+                    ?? (empty($hMap) ? trim((string) ($row[3] ?? '')) : null);
+                $programId = $this->resolveLookupId($programs, $progName, 'name');
+                if ($programId === null && !empty($progName) && is_numeric($progName) && $programs->contains('id', (int) $progName)) {
+                    $programId = (int) $progName;
+                }
+                if ($programId === null && empty($progName)) {
+                    $programId = $defaultProgramId;
+                }
+
+                $rawNom = $this->rowVal($row, $hMap, ['nominal', 'rilis_nominal', 'amount', 'jumlah', 'nilai'])
+                    ?? (empty($hMap) ? trim((string) ($row[4] ?? '')) : null);
+                $nom = $this->parseAmountValue($rawNom, 100000);
+
+                $pic = $this->rowVal($row, $hMap, ['nama_pic', 'pic_name', 'pic', 'nama_penerima', 'penerima'])
+                    ?? (empty($hMap) ? trim((string) ($row[5] ?? '')) : null)
+                    ?? 'PIC Penyaluran';
+                $recipient = $this->rowVal($row, $hMap, ['nama_penerima', 'recipient_name']) ?? $pic;
+
+                $phone = $this->rowVal($row, $hMap, ['kontak_pic', 'pic_phone', 'no_hp', 'whatsapp', 'hp', 'telepon'])
+                    ?? (empty($hMap) ? trim((string) ($row[6] ?? '')) : null)
+                    ?? '-';
+
+                $asnaf = $this->rowVal($row, $hMap, ['asnaf', 'kategori_asnaf']) ?? 'Non Asnaf';
+                $sourceFund = $this->rowVal($row, $hMap, ['sumber_dana', 'source_of_fund', 'sumber']) ?? 'Infak/Shodaqoh';
+                $rawPm = $this->rowVal($row, $hMap, ['jumlah_pm', 'jumlah_pm_jiwa', 'pm_count', 'penerima_manfaat', 'pm']);
+                $pmCount = ($rawPm !== null && is_numeric(preg_replace('/[^0-9]/', '', $rawPm)))
+                    ? max(0, (int) preg_replace('/[^0-9]/', '', $rawPm))
+                    : 1;
+
+                $city = $this->rowVal($row, $hMap, ['kota_kab', 'kota_kabupaten', 'kota', 'kabupaten', 'city'])
+                    ?? (empty($hMap) ? trim((string) ($row[8] ?? '')) : null)
+                    ?? '-';
+                $prov = $this->rowVal($row, $hMap, ['provinsi', 'province', 'propinsi'])
+                    ?? (empty($hMap) ? trim((string) ($row[9] ?? '')) : null)
+                    ?? '-';
+
+                $rawStatus = $this->rowVal($row, $hMap, ['status', 'status_penyaluran']);
+                $status = ($rawStatus && strcasecmp($rawStatus, 'Proses') === 0) ? 'Proses' : 'Tersalur';
+                $notes = $this->rowVal($row, $hMap, ['keterangan', 'keterangan_notes', 'notes', 'catatan']);
 
                 Distribution::create([
                     'distribution_code' => $code,
-                    'program_id'        => $defaultProgramId,
-                    'recipient_name'    => $pic,
+                    'program_id'        => $programId,
+                    'recipient_name'    => $recipient,
                     'pic_name'          => $pic,
                     'pic_phone'         => $phone,
                     'amount'            => $nom,
                     'distribution_date' => $tgl,
+                    'asnaf'             => $asnaf,
+                    'source_of_fund'    => $sourceFund,
+                    'pm_count'          => $pmCount,
                     'city'              => $city,
                     'province'          => $prov,
-                    'status'            => 'Tersalur',
+                    'status'            => $status,
+                    'notes'             => $notes,
                 ]);
 
                 $importedCount++;
@@ -3080,12 +3179,15 @@ class AdminController extends Controller
         $donorChannels = DonorChannel::orderBy('name')->get();
         $prospectMedia = ProspectMedia::orderBy('name')->get();
 
+        $officeUsers = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get();
+
         return view('admin.donors_list', [
             'donors' => $donors,
             'totalDonorsCount' => $totalDonorsCount,
             'offices' => $offices,
             'donorChannels' => $donorChannels,
             'prospectMedia' => $prospectMedia,
+            'picUsers' => $officeUsers,
             'active' => 'donors_list',
         ]);
     }
@@ -3113,30 +3215,36 @@ class AdminController extends Controller
     public function storeDonor(Request $request)
     {
         $request->validate([
-            'name'      => 'required|string|max:255',
-            'email'     => 'nullable|email|max:255|unique:users,email',
-            'phone'     => 'nullable|string|max:50',
-            'gender'    => 'nullable|in:L,P',
-            'office_id' => 'nullable|exists:offices,id',
-            'segment'   => 'nullable|string|max:100',
-            'address'   => 'nullable|string',
+            'name'            => 'required|string|max:255',
+            'email'           => 'nullable|email|max:255|unique:users,email',
+            'phone'           => 'nullable|string|max:50',
+            'gender'          => 'nullable|in:L,P',
+            'office_id'       => 'nullable|exists:offices,id',
+            'pic_prospect_id' => 'nullable|exists:users,id',
+            'source_info'     => 'nullable|string|max:255',
+            'prospect_date'   => 'nullable|date',
+            'segment'         => 'nullable|string|max:100',
+            'address'         => 'nullable|string',
         ]);
 
-        $email = $request->filled('email') 
-            ? $request->email 
+        $email = $request->filled('email')
+            ? strtolower(trim((string) $request->email))
             : ('donor_' . time() . '_' . rand(100, 999) . '@donor.local');
 
         User::create([
-            'name'       => $request->name,
-            'email'      => $email,
-            'password'   => \Illuminate\Support\Facades\Hash::make(\Illuminate\Support\Str::random(16)),
-            'role'       => 'user',
-            'phone'      => $request->phone,
-            'gender'     => $request->gender ?: null,
-            'office_id'  => $request->office_id,
-            'segment'    => $request->segment ?: null,
-            'address'    => $request->address,
-            'rfm_alltime'=> 'Recent Donors',
+            'name'            => $request->name,
+            'email'           => $email,
+            'password'        => \Illuminate\Support\Facades\Hash::make(\Illuminate\Support\Str::random(16)),
+            'role'            => 'user',
+            'phone'           => $request->phone ?: null,
+            'gender'          => $request->gender ?: null,
+            'office_id'       => $request->office_id ?: null,
+            'pic_prospect_id' => $request->pic_prospect_id ?: null,
+            'source_info'     => $request->source_info ?: null,
+            'prospect_date'   => $request->prospect_date ?: null,
+            'segment'         => $request->segment ?: null,
+            'address'         => $request->address ?: null,
+            'rfm_alltime'     => 'Recent Donors',
         ]);
 
         return redirect()->back()->with('success', 'Data Donatur baru berhasil ditambahkan.');
@@ -3147,24 +3255,39 @@ class AdminController extends Controller
         $donor = User::where('role', 'user')->findOrFail($id);
 
         $request->validate([
-            'name'      => 'required|string|max:255',
-            'email'     => 'nullable|email|max:255|unique:users,email,' . $id,
-            'phone'     => 'nullable|string|max:50',
-            'gender'    => 'nullable|in:L,P',
-            'office_id' => 'nullable|exists:offices,id',
-            'segment'   => 'nullable|string|max:100',
-            'address'   => 'nullable|string',
+            'name'            => 'required|string|max:255',
+            'email'           => 'nullable|email|max:255|unique:users,email,' . $id,
+            'phone'           => 'nullable|string|max:50',
+            'gender'          => 'nullable|in:L,P',
+            'office_id'       => 'nullable|exists:offices,id',
+            'pic_prospect_id' => 'nullable|exists:users,id',
+            'source_info'     => 'nullable|string|max:255',
+            'prospect_date'   => 'nullable|date',
+            'segment'         => 'nullable|string|max:100',
+            'address'         => 'nullable|string',
         ]);
 
-        $donor->update([
+        $data = [
             'name'      => $request->name,
-            'email'     => $request->email ?: $donor->email,
-            'phone'     => $request->phone,
-            'gender'    => $request->gender ?: $donor->gender,
-            'office_id' => $request->office_id,
-            'segment'   => $request->segment ?: $donor->segment,
-            'address'   => $request->address,
-        ]);
+            'email'     => $request->filled('email') ? strtolower(trim((string) $request->email)) : $donor->email,
+            'phone'     => $request->has('phone') ? ($request->filled('phone') ? trim((string) $request->phone) : null) : $donor->phone,
+            'gender'    => $request->has('gender') ? ($request->filled('gender') ? $request->gender : null) : $donor->gender,
+            'office_id' => $request->has('office_id') ? ($request->filled('office_id') ? $request->office_id : null) : $donor->office_id,
+            'segment'   => $request->has('segment') ? ($request->filled('segment') ? trim((string) $request->segment) : null) : $donor->segment,
+            'address'   => $request->has('address') ? ($request->filled('address') ? trim((string) $request->address) : null) : $donor->address,
+        ];
+
+        if ($request->has('pic_prospect_id')) {
+            $data['pic_prospect_id'] = $request->filled('pic_prospect_id') ? $request->pic_prospect_id : null;
+        }
+        if ($request->has('source_info')) {
+            $data['source_info'] = $request->filled('source_info') ? trim((string) $request->source_info) : null;
+        }
+        if ($request->has('prospect_date')) {
+            $data['prospect_date'] = $request->filled('prospect_date') ? $request->prospect_date : null;
+        }
+
+        $donor->update($data);
 
         return redirect()->back()->with('success', 'Data Donatur berhasil diperbarui.');
     }
@@ -3265,36 +3388,39 @@ class AdminController extends Controller
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM
 
             fputcsv($file, [
-                'No',
-                'ID Donatur',
                 'Nama Lengkap',
                 'Jenis Kelamin (L/P)',
                 'No. HP / WhatsApp',
                 'Email',
-                'Alamat',
+                'Kantor Layanan',
                 'Segmen Donatur',
+                'PIC Prospek',
+                'Sumber Informasi',
+                'Alamat',
             ]);
 
             fputcsv($file, [
-                '1',
-                'DNR-001',
                 'Ahmad Syahputra',
                 'L',
                 '081234567890',
                 'ahmad.syahputra@example.com',
-                'Jl. Merdeka No. 45, Bandung',
+                'Kantor Pusat',
                 'Retail Donors',
+                'Super Admin',
+                'Meta Ads',
+                'Jl. Merdeka No. 45, Bandung',
             ]);
 
             fputcsv($file, [
-                '2',
-                'DNR-002',
                 'Dewi Lestari',
                 'P',
                 '089876543210',
                 'dewi.lestari@example.com',
-                'Jl. Sudirman Kav. 12, Jakarta',
+                'Kantor Pusat',
                 'Loyal Donors',
+                'Super Admin',
+                'Web',
+                'Jl. Sudirman Kav. 12, Jakarta',
             ]);
 
             fclose($file);
@@ -3319,42 +3445,87 @@ class AdminController extends Controller
             $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
             $parsed = $dataEngine->readFile($file->getRealPath(), $ext);
 
+            $headers = $parsed['headers'] ?? [];
             $rows = $parsed['rows'] ?? [];
             if (empty($rows)) {
                 return redirect()->back()->with('error', 'File yang diunggah kosong atau tidak memiliki data.');
             }
+
+            $hMap = $this->normalizeHeaderMap($headers);
+            $offices = Office::all(['id', 'name']);
+            $picUsers = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->get(['id', 'name']);
 
             $importedCount = 0;
 
             foreach ($rows as $row) {
                 if (empty($row) || count($row) < 2) continue;
 
-                $name   = !empty($row[2]) ? trim((string)$row[2]) : (!empty($row[1]) ? trim((string)$row[1]) : 'Donatur');
-                $gender = (isset($row[3]) && in_array(strtoupper(trim((string)$row[3])), ['L', 'P', 'LAKI-LAKI', 'PEREMPUAN'])) ? (str_contains(strtoupper((string)$row[3]), 'P') ? 'P' : 'L') : null;
-                $phone  = !empty($row[4]) && $row[4] !== '-' ? trim((string)$row[4]) : null;
-                $email  = (!empty($row[5]) && filter_var(trim((string)$row[5]), FILTER_VALIDATE_EMAIL)) ? strtolower(trim((string)$row[5])) : ('donor_' . time() . '_' . rand(1000,9999) . '@donor.local');
-                $seg    = !empty($row[7]) ? trim((string)$row[7]) : 'Recent Donors';
+                // Support header mapping and legacy positional [No, ID Donatur, Nama Lengkap, Jenis Kelamin (L/P), No. HP / WhatsApp, Email, Alamat, Segmen Donatur]
+                $name = $this->rowVal($row, $hMap, ['nama_lengkap', 'nama', 'name'])
+                    ?? (empty($hMap) ? (!empty($row[2]) ? trim((string) $row[2]) : trim((string) ($row[1] ?? ''))) : null);
+                if (empty($name) || in_array(strtoupper($name), ['TOTAL', 'NO', 'NAMA LENGKAP'], true)) continue;
 
-                if ($name === 'TOTAL' || $name === 'No' || $name === 'Nama Lengkap') continue;
+                $rawGender = $this->rowVal($row, $hMap, ['jenis_kelamin_l_p', 'jenis_kelamin', 'gender', 'jk'])
+                    ?? (empty($hMap) ? trim((string) ($row[3] ?? '')) : null);
+                $gender = $this->normalizeGenderCode($rawGender);
 
-                $existing = User::where('email', $email)->first();
+                $rawPhone = $this->rowVal($row, $hMap, ['no_hp_whatsapp', 'no_hp', 'whatsapp', 'telepon', 'phone', 'hp'])
+                    ?? (empty($hMap) ? trim((string) ($row[4] ?? '')) : null);
+                $phone = (!empty($rawPhone) && $rawPhone !== '-') ? $rawPhone : null;
+
+                $rawEmail = $this->rowVal($row, $hMap, ['email', 'surel'])
+                    ?? (empty($hMap) ? trim((string) ($row[5] ?? '')) : null);
+                $validEmail = (!empty($rawEmail) && filter_var($rawEmail, FILTER_VALIDATE_EMAIL)) ? strtolower($rawEmail) : null;
+
+                $officeName = $this->rowVal($row, $hMap, ['kantor_layanan', 'kantor_cabang', 'kantor', 'office']);
+                $officeId = $this->resolveLookupId($offices, $officeName, 'name');
+
+                $seg = $this->rowVal($row, $hMap, ['segmen_donatur', 'segmen', 'segment'])
+                    ?? (empty($hMap) ? trim((string) ($row[7] ?? '')) : null)
+                    ?? 'Recent Donors';
+
+                $picName = $this->rowVal($row, $hMap, ['pic_prospek', 'pic', 'pj']);
+                $picId = $this->resolveLookupId($picUsers, $picName, 'name');
+
+                $sourceInfo = $this->rowVal($row, $hMap, ['sumber_informasi', 'sumber', 'source_info', 'channel']);
+
+                $address = $this->rowVal($row, $hMap, ['alamat', 'alamat_lengkap', 'address'])
+                    ?? (empty($hMap) ? trim((string) ($row[6] ?? '')) : null);
+                $address = (!empty($address) && $address !== '-') ? $address : null;
+
+                $existing = null;
+                if ($validEmail) {
+                    $existing = User::where('email', $validEmail)->first();
+                } elseif ($phone) {
+                    $existing = User::where('role', 'user')->where('phone', $phone)->first();
+                }
+
                 if ($existing) {
                     $existing->update([
-                        'name'    => $name,
-                        'phone'   => $phone ?? $existing->phone,
-                        'gender'  => $gender ?? $existing->gender,
-                        'segment' => $seg ?? $existing->segment,
+                        'name'            => $name,
+                        'phone'           => $phone ?? $existing->phone,
+                        'gender'          => $gender ?? $existing->gender,
+                        'office_id'       => $officeId ?? $existing->office_id,
+                        'pic_prospect_id' => $picId ?? $existing->pic_prospect_id,
+                        'source_info'     => $sourceInfo ?? $existing->source_info,
+                        'segment'         => $seg ?? $existing->segment,
+                        'address'         => $address ?? $existing->address,
                     ]);
                 } else {
+                    $finalEmail = $validEmail ?: ('donor_' . time() . '_' . rand(1000, 9999) . '@donor.local');
                     User::create([
-                        'name'       => $name,
-                        'email'      => $email,
-                        'password'   => \Illuminate\Support\Facades\Hash::make(\Illuminate\Support\Str::random(16)),
-                        'role'       => 'user',
-                        'phone'      => $phone,
-                        'gender'     => $gender,
-                        'segment'    => $seg,
-                        'rfm_alltime'=> 'Recent Donors',
+                        'name'            => $name,
+                        'email'           => $finalEmail,
+                        'password'        => \Illuminate\Support\Facades\Hash::make(\Illuminate\Support\Str::random(16)),
+                        'role'            => 'user',
+                        'phone'           => $phone,
+                        'gender'          => $gender,
+                        'office_id'       => $officeId,
+                        'pic_prospect_id' => $picId,
+                        'source_info'     => $sourceInfo,
+                        'segment'         => $seg,
+                        'address'         => $address,
+                        'rfm_alltime'     => 'Recent Donors',
                     ]);
                 }
 
@@ -3577,12 +3748,14 @@ class AdminController extends Controller
             'donor_name'     => 'required|string|max:255',
             'amount'         => 'required|numeric|min:1000',
             'campaign_id'    => 'required|exists:campaigns,id',
-            'payment_via_id' => 'nullable',
+            'payment_via_id' => 'nullable|exists:payment_via,id',
             'donation_date'  => 'required|date',
             'notes'          => 'nullable|string',
             'donor_phone'    => 'nullable|string|max:50',
             'donor_email'    => 'nullable|email|max:255',
-            'payment_status' => 'nullable|in:Pending,Success',
+            'payment_status' => 'nullable|in:Pending,Success,Failed',
+            'source'         => 'nullable|string|max:100',
+            'pic'            => 'nullable|string|max:100',
         ]);
 
         try {
@@ -3608,6 +3781,12 @@ class AdminController extends Controller
             if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'notes')) {
                 $data['notes'] = $request->notes ?: null;
             }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'source')) {
+                $data['source'] = $request->source ?: null;
+            }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'pic')) {
+                $data['pic'] = $request->pic ?: null;
+            }
 
             Donation::create($data);
 
@@ -3626,21 +3805,47 @@ class AdminController extends Controller
 
         $request->validate([
             'donor_name'     => 'required|string|max:255',
+            'donor_phone'    => 'nullable|string|max:50',
+            'donor_email'    => 'nullable|email|max:255',
             'amount'         => 'required|numeric|min:1000',
+            'donation_date'  => 'nullable|date',
             'campaign_id'    => 'required|exists:campaigns,id',
-            'payment_via_id' => 'nullable|exists:payment_vias,id',
+            'payment_via_id' => 'nullable|exists:payment_via,id',
+            'payment_status' => 'nullable|in:Pending,Success,Failed',
+            'source'         => 'nullable|string|max:100',
+            'pic'            => 'nullable|string|max:100',
             'notes'          => 'nullable|string',
         ]);
 
         try {
-            $donation->update([
+            $updateData = [
                 'donor_name'     => $request->donor_name,
-                'donor_phone'    => $request->donor_phone ?? $donation->donor_phone,
                 'amount'         => $request->amount,
                 'campaign_id'    => $request->campaign_id,
                 'payment_via_id' => $request->filled('payment_via_id') ? $request->payment_via_id : null,
-                'notes'          => $request->notes ?: null,
-            ]);
+                'notes'          => $request->has('notes') ? ($request->filled('notes') ? $request->notes : null) : $donation->notes,
+            ];
+
+            if ($request->has('donor_phone')) {
+                $updateData['donor_phone'] = $request->filled('donor_phone') ? trim((string) $request->donor_phone) : null;
+            }
+            if ($request->has('donor_email')) {
+                $updateData['donor_email'] = $request->filled('donor_email') ? strtolower(trim((string) $request->donor_email)) : null;
+            }
+            if ($request->filled('donation_date')) {
+                $updateData['donation_date'] = $request->donation_date;
+            }
+            if ($request->filled('payment_status')) {
+                $updateData['payment_status'] = $request->payment_status;
+            }
+            if ($request->has('source')) {
+                $updateData['source'] = $request->filled('source') ? trim((string) $request->source) : null;
+            }
+            if ($request->has('pic')) {
+                $updateData['pic'] = $request->filled('pic') ? trim((string) $request->pic) : null;
+            }
+
+            $donation->update($updateData);
 
             return redirect()->back()->with('success', 'Data Transaksi berhasil diperbarui.');
         } catch (\Throwable $e) {
@@ -3912,21 +4117,8 @@ class AdminController extends Controller
         }
 
         // Normalisasi header kolom menjadi huruf kecil dan underscore
-        $colMap = [];
-        foreach ($header as $idx => $name) {
-            $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace([' ', '-', '/'], '_', trim($name))));
-            $colMap[$key] = $idx;
-        }
-
-        $getVal = function ($row, array $candidates, $default = null) use ($colMap) {
-            foreach ($candidates as $candidate) {
-                if (isset($colMap[$candidate]) && isset($row[$colMap[$candidate]])) {
-                    $v = trim((string)$row[$colMap[$candidate]]);
-                    if ($v !== '') return $v;
-                }
-            }
-            return $default;
-        };
+        $colMap = $this->normalizeHeaderMap($header);
+        $getVal = fn ($row, array $candidates, $default = null) => $this->rowVal($row, $colMap, $candidates, $default);
 
         $firstCampaign = Campaign::where('status', 'approved')->first();
         $defaultCampaignId = $firstCampaign ? $firstCampaign->id : 1;
@@ -3990,31 +4182,11 @@ class AdminController extends Controller
 
                 // 6. Pencocokan Kampanye / Program
                 $campaignTitle = $getVal($row, ['campaign', 'program_donasi', 'program', 'nama_program', 'judul_program']);
-                $campaignId = $defaultCampaignId;
-                if (!empty($campaignTitle)) {
-                    $normalizedTitle = strtolower(trim($campaignTitle));
-                    $matchedCampaign = $campaigns->first(function ($c) use ($normalizedTitle) {
-                        $t = strtolower($c->title);
-                        return $t === $normalizedTitle || str_contains($t, $normalizedTitle) || str_contains($normalizedTitle, $t);
-                    });
-                    if ($matchedCampaign) {
-                        $campaignId = $matchedCampaign->id;
-                    }
-                }
+                $campaignId = $this->resolveLookupId($campaigns, $campaignTitle, 'title') ?? $defaultCampaignId;
 
                 // 7. Bank / Via Bayar
                 $bank = $getVal($row, ['bank', 'via_bayar', 'payment_method', 'metode_pembayaran', 'channel_donasi']);
-                $paymentViaId = null;
-                if (!empty($bank)) {
-                    $normalizedBank = strtolower(trim($bank));
-                    $matchedVia = $paymentVias->first(function ($v) use ($normalizedBank) {
-                        $n = strtolower($v->name);
-                        return $n === $normalizedBank || str_contains($normalizedBank, $n);
-                    });
-                    if ($matchedVia) {
-                        $paymentViaId = $matchedVia->id;
-                    }
-                }
+                $paymentViaId = $this->resolveLookupId($paymentVias, $bank, 'name');
 
                 // 8. Status Pembayaran
                 $rawStatus = strtolower((string)$getVal($row, ['payment_status', 'status', 'status_pembayaran', 'status_numeric'], 'Success'));
@@ -4122,6 +4294,7 @@ class AdminController extends Controller
                 'Donatur',
                 'Nominal',
                 'Whatsapp',
+                'Email',
                 'Campaign',
                 'Program',
                 'Bank',
@@ -4138,6 +4311,7 @@ class AdminController extends Controller
                 'Dio Achmad Zaenudin',
                 '500000',
                 '081298043022',
+                'dio@example.com',
                 'Sumatera Memanggil: Ribuan Jiwa Bertahan',
                 'Kebencanaan',
                 'BSI an. Amal Bakti Dunia Islam',
@@ -4153,6 +4327,7 @@ class AdminController extends Controller
                 'Hamba Allah',
                 '100000',
                 '085812345678',
+                'hamba.allah@example.com',
                 'Wakaf Al-Quran Pelosok',
                 'Pendidikan',
                 'BRI an. Yayasan Amal Bakti Dunia Islam',
@@ -4329,28 +4504,40 @@ class AdminController extends Controller
 
         $data = [
             'name'  => trim((string) $request->name),
-            'phone' => $request->filled('phone') ? trim((string) $request->phone) : ($prospect?->phone),
-            'email' => $request->filled('email') ? strtolower(trim((string) $request->email)) : ($prospect?->email),
+            'phone' => $request->has('phone') ? ($request->filled('phone') ? trim((string) $request->phone) : null) : $prospect?->phone,
+            'email' => $request->has('email') ? ($request->filled('email') ? strtolower(trim((string) $request->email)) : null) : $prospect?->email,
         ];
 
         if ($this->prospectsHasCrmColumns()) {
-            $data = array_merge($data, [
-                'office_id'        => $request->input('office_id') ?: null,
-                'pic_id'           => $request->input('pic_id') ?: ($prospect?->pic_id ?? Auth::id()),
-                'fundraiser_id'    => $request->input('fundraiser_id') ?: null,
-                'media_id'         => $request->input('media_id') ?: null,
-                'method_id'        => $request->input('method_id') ?: null,
-                'type_id'          => $request->input('type_id') ?: null,
-                'response_id'      => $request->input('response_id') ?: null,
-                'program_group_id' => $request->input('program_group_id') ?: null,
-                'campaign_id'      => $request->input('campaign_id') ?: null,
-                'segment'          => $request->filled('segment') ? trim((string) $request->segment) : null,
-                'potential_amount' => (float) ($request->input('potential_amount') ?: 0),
-                'address'          => $request->filled('address') ? trim((string) $request->address) : null,
-                'notes'            => $request->filled('notes') ? trim((string) $request->notes) : null,
-                'prospect_date'    => $request->input('prospect_date') ?: ($prospect?->prospect_date ?? now()->toDateString()),
-                'is_active'        => $request->has('is_active') ? (bool) $request->boolean('is_active') : ($prospect?->is_active ?? true),
-            ]);
+            $fkFields = [
+                'office_id', 'pic_id', 'fundraiser_id', 'media_id',
+                'method_id', 'type_id', 'response_id', 'program_group_id', 'campaign_id',
+            ];
+            foreach ($fkFields as $field) {
+                if ($prospect === null || $request->has($field)) {
+                    $defaultVal = ($field === 'pic_id' && $prospect === null) ? Auth::id() : null;
+                    $data[$field] = $request->input($field) ?: $defaultVal;
+                }
+            }
+
+            if ($prospect === null || $request->has('segment')) {
+                $data['segment'] = $request->filled('segment') ? trim((string) $request->segment) : null;
+            }
+            if ($prospect === null || $request->has('potential_amount')) {
+                $data['potential_amount'] = (float) ($request->input('potential_amount') ?: 0);
+            }
+            if ($prospect === null || $request->has('address')) {
+                $data['address'] = $request->filled('address') ? trim((string) $request->address) : null;
+            }
+            if ($prospect === null || $request->has('notes')) {
+                $data['notes'] = $request->filled('notes') ? trim((string) $request->notes) : null;
+            }
+            if ($prospect === null || $request->has('prospect_date')) {
+                $data['prospect_date'] = $request->input('prospect_date') ?: ($prospect?->prospect_date ?? now()->toDateString());
+            }
+            if ($prospect === null || $request->has('is_active')) {
+                $data['is_active'] = $request->has('is_active') ? (bool) $request->boolean('is_active') : ($prospect?->is_active ?? true);
+            }
         }
 
         if ($prospect) {
@@ -4383,25 +4570,22 @@ class AdminController extends Controller
                 return redirect()->back()->with('error', 'File yang diunggah kosong atau tidak memiliki data.');
             }
 
-            $hMap = [];
-            foreach ($headers as $idx => $h) {
-                $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace(' ', '_', trim((string) $h))));
-                if ($key !== '' && !isset($hMap[$key])) {
-                    $hMap[$key] = $idx;
-                }
-            }
-
-            $nameCol    = $hMap['nama_lengkap'] ?? $hMap['nama_lengkap_mitra'] ?? $hMap['nama_lengkap__mitra'] ?? $hMap['nama'] ?? $hMap['name'] ?? null;
-            $phoneCol   = $hMap['no_hp'] ?? $hMap['no_hp_whatsapp'] ?? $hMap['no_hp__whatsapp'] ?? $hMap['telepon'] ?? $hMap['phone'] ?? $hMap['whatsapp'] ?? null;
-            $emailCol   = $hMap['email'] ?? $hMap['surel'] ?? null;
-            $addrCol    = $hMap['alamat'] ?? $hMap['address'] ?? null;
-            $notesCol   = $hMap['keterangan'] ?? $hMap['catatan'] ?? $hMap['notes'] ?? null;
-            $potCol     = $hMap['potensi_donasi'] ?? $hMap['potensi'] ?? $hMap['potential_amount'] ?? null;
-            $segmentCol = $hMap['segmen'] ?? $hMap['segment'] ?? null;
+            $hMap = $this->normalizeHeaderMap($headers);
 
             $hasCrm = $this->prospectsHasCrmColumns();
             $today  = now()->toDateString();
-            $picId  = Auth::id();
+            $defaultPicId = Auth::id();
+
+            $offices       = $hasCrm ? Office::all(['id', 'name']) : collect();
+            $picUsers      = $hasCrm ? User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->get(['id', 'name']) : collect();
+            $fundraisers   = $hasCrm ? Fundraiser::all(['id', 'name']) : collect();
+            $mediaList     = $hasCrm ? ProspectMedia::all(['id', 'name']) : collect();
+            $methodList    = $hasCrm ? ProspectMethod::all(['id', 'name']) : collect();
+            $typeList      = $hasCrm ? ProspectType::all(['id', 'name']) : collect();
+            $groupList     = $hasCrm ? ProgramGroup::all(['id', 'name']) : collect();
+            $campaigns     = $hasCrm ? Campaign::all(['id', 'title']) : collect();
+            $responseList  = $hasCrm ? MasterProspectResponse::all(['id', 'name']) : collect();
+
             $importedCount = 0;
 
             DB::beginTransaction();
@@ -4410,25 +4594,19 @@ class AdminController extends Controller
                     continue;
                 }
 
-                $rawName = $nameCol !== null
-                    ? ($row[$nameCol] ?? null)
-                    : (!empty($row[4]) && empty($row[1]) ? $row[4] : ($row[1] ?? ($row[2] ?? null)));
-                $name = trim((string) ($rawName ?? ''));
-                if ($name === '' || in_array(strtolower($name), ['nama lengkap', 'nama lengkap/mitra', 'no'], true)) {
+                $name = $this->rowVal($row, $hMap, ['nama_lengkap', 'nama_lengkap_mitra', 'nama_mitra', 'nama', 'name'])
+                    ?? (empty($hMap) ? trim((string) (!empty($row[4]) && empty($row[1]) ? $row[4] : ($row[1] ?? ($row[2] ?? '')))) : null);
+                if (empty($name) || in_array(strtolower($name), ['nama lengkap', 'nama lengkap / mitra', 'nama lengkap/mitra', 'no'], true)) {
                     continue;
                 }
 
-                $rawPhone = $phoneCol !== null
-                    ? ($row[$phoneCol] ?? null)
-                    : ($row[2] ?? ($row[4] ?? ($row[5] ?? null)));
-                $phone = trim((string) ($rawPhone ?? ''));
-                $phone = ($phone !== '' && $phone !== '-') ? $phone : null;
+                $rawPhone = $this->rowVal($row, $hMap, ['no_hp', 'no_hp_whatsapp', 'no_hp_wa', 'telepon', 'phone', 'whatsapp'])
+                    ?? (empty($hMap) ? trim((string) ($row[2] ?? ($row[4] ?? ($row[5] ?? '')))) : null);
+                $phone = (!empty($rawPhone) && $rawPhone !== '-') ? $rawPhone : null;
 
-                $rawEmail = $emailCol !== null
-                    ? ($row[$emailCol] ?? null)
-                    : ($row[3] ?? ($row[5] ?? ($row[6] ?? null)));
-                $emailStr = trim((string) ($rawEmail ?? ''));
-                $email = ($emailStr !== '' && filter_var($emailStr, FILTER_VALIDATE_EMAIL)) ? strtolower($emailStr) : null;
+                $rawEmail = $this->rowVal($row, $hMap, ['email', 'surel'])
+                    ?? (empty($hMap) ? trim((string) ($row[3] ?? ($row[5] ?? ($row[6] ?? '')))) : null);
+                $email = (!empty($rawEmail) && filter_var($rawEmail, FILTER_VALIDATE_EMAIL)) ? strtolower($rawEmail) : null;
 
                 $payload = [
                     'name'  => $name,
@@ -4437,21 +4615,25 @@ class AdminController extends Controller
                 ];
 
                 if ($hasCrm) {
-                    $payload['pic_id']        = $picId;
-                    $payload['prospect_date'] = $today;
-                    $payload['is_active']     = true;
-                    if ($addrCol !== null && !empty(trim((string) ($row[$addrCol] ?? '')))) {
-                        $payload['address'] = trim((string) $row[$addrCol]);
-                    }
-                    if ($notesCol !== null && !empty(trim((string) ($row[$notesCol] ?? '')))) {
-                        $payload['notes'] = trim((string) $row[$notesCol]);
-                    }
-                    if ($potCol !== null && isset($row[$potCol])) {
-                        $payload['potential_amount'] = (float) preg_replace('/[^0-9.]/', '', (string) $row[$potCol]);
-                    }
-                    if ($segmentCol !== null && !empty(trim((string) ($row[$segmentCol] ?? '')))) {
-                        $payload['segment'] = trim((string) $row[$segmentCol]);
-                    }
+                    $rawDate = $this->rowVal($row, $hMap, ['tgl_prospek', 'tgl_awal_prospek', 'tgl_insert', 'tanggal_prospek', 'prospect_date', 'tanggal']);
+                    $rawPic  = $this->rowVal($row, $hMap, ['pic_prospek', 'pic', 'pj']);
+                    $potRaw  = $this->rowVal($row, $hMap, ['potensi_donasi', 'potensi_dana', 'potensi', 'potential_amount']);
+
+                    $payload['prospect_date']    = $this->parseFlexibleDateString($rawDate, $today);
+                    $payload['office_id']        = $this->resolveLookupId($offices, $this->rowVal($row, $hMap, ['kantor_layanan', 'kantor', 'office']), 'name');
+                    $payload['pic_id']           = $this->resolveLookupId($picUsers, $rawPic, 'name') ?? $defaultPicId;
+                    $payload['fundraiser_id']    = $this->resolveLookupId($fundraisers, $this->rowVal($row, $hMap, ['fundraiser']), 'name');
+                    $payload['media_id']         = $this->resolveLookupId($mediaList, $this->rowVal($row, $hMap, ['media', 'media_prospek']), 'name');
+                    $payload['method_id']        = $this->resolveLookupId($methodList, $this->rowVal($row, $hMap, ['metode', 'metode_prospek', 'method']), 'name');
+                    $payload['type_id']          = $this->resolveLookupId($typeList, $this->rowVal($row, $hMap, ['jenis', 'jenis_prospek', 'type']), 'name');
+                    $payload['program_group_id'] = $this->resolveLookupId($groupList, $this->rowVal($row, $hMap, ['rumpun_program', 'rumpun', 'program_group']), 'name');
+                    $payload['campaign_id']      = $this->resolveLookupId($campaigns, $this->rowVal($row, $hMap, ['campaign', 'campaign_tujuan', 'program']), 'title');
+                    $payload['response_id']      = $this->resolveLookupId($responseList, $this->rowVal($row, $hMap, ['respon', 'respon_terakhir', 'response']), 'name');
+                    $payload['segment']          = $this->rowVal($row, $hMap, ['segmen', 'segment']);
+                    $payload['potential_amount'] = $potRaw !== null ? $this->parseAmountValue($potRaw, 0) : 0;
+                    $payload['address']          = $this->rowVal($row, $hMap, ['alamat', 'address']);
+                    $payload['notes']            = $this->rowVal($row, $hMap, ['keterangan', 'keterangan_follow_up', 'catatan', 'notes']);
+                    $payload['is_active']        = true;
                 }
 
                 Prospect::create($payload);
@@ -4601,24 +4783,60 @@ class AdminController extends Controller
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM
 
             fputcsv($file, [
-                'No',
+                'Tgl Prospek',
                 'Nama Lengkap',
                 'No HP',
                 'Email',
+                'Kantor Layanan',
+                'Segmen',
+                'Fundraiser',
+                'Media',
+                'Metode',
+                'Jenis',
+                'Rumpun Program',
+                'Campaign',
+                'Respon',
+                'Keterangan',
+                'Potensi Donasi',
+                'PIC Prospek',
             ]);
 
             fputcsv($file, [
-                '1',
+                date('Y-m-d'),
                 'Hendra Gunawan',
                 '081234567890',
                 'hendra.gunawan@example.com',
+                'Kantor Pusat',
+                'Digital/Web',
+                'Muhammad Ali',
+                'WhatsApp',
+                'Follow Up Chat',
+                'Baru',
+                'Kemanusiaan',
+                'Bantu Gaza Emergency',
+                'Tertarik',
+                'Sudah kirim profil lembaga via WA',
+                '500000',
+                'Super Admin',
             ]);
 
             fputcsv($file, [
-                '2',
+                date('Y-m-d'),
                 'Maya Indah',
                 '089876543210',
                 'maya.indah@example.com',
+                'Kantor Pusat',
+                'Komunitas',
+                '',
+                'Telepon',
+                'Presentasi',
+                'Repeat',
+                'Pendidikan',
+                'Wakaf Al-Quran Pelosok',
+                'Minta Waktu',
+                'Follow up ulang pekan depan',
+                '1000000',
+                'Super Admin',
             ]);
 
             fclose($file);
@@ -4824,30 +5042,51 @@ class AdminController extends Controller
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM
 
             fputcsv($file, [
-                'No',
-                'ID Calon Donatur',
+                'Tgl Prospek',
                 'Nama Lengkap / Mitra',
-                'Tgl Insert',
                 'No HP / WhatsApp',
                 'Email',
+                'Kantor Layanan',
+                'PIC Prospek',
+                'Media',
+                'Metode',
+                'Campaign',
+                'Respon',
+                'Potensi Donasi',
+                'Alamat',
+                'Keterangan',
             ]);
 
             fputcsv($file, [
-                '1',
-                'CDNR-001',
-                'PT Berkah Bersama',
                 date('Y-m-d'),
+                'PT Berkah Bersama',
                 '081234567890',
                 'kontak@berkahbersama.com',
+                'Kantor Pusat',
+                'Super Admin',
+                'WhatsApp',
+                'Presentasi CSR',
+                'Bantu Gaza Emergency',
+                'Tertarik',
+                '10000000',
+                'Jl. Jendral Sudirman Kav 10, Jakarta',
+                'Tertarik kolaborasi program kemanusiaan',
             ]);
 
             fputcsv($file, [
-                '2',
-                'CDNR-002',
-                'dr. Bambang Irawan',
                 date('Y-m-d'),
+                'dr. Bambang Irawan',
                 '085712345678',
                 'bambang.irawan@example.com',
+                'Kantor Pusat',
+                'Super Admin',
+                'Telepon',
+                'Silaturahmi',
+                'Wakaf Al-Quran Pelosok',
+                'Minta Proposal',
+                '2500000',
+                'Jl. Dago No. 22, Bandung',
+                'Kirimkan proposal resmi via WhatsApp',
             ]);
 
             fclose($file);
@@ -5899,6 +6138,116 @@ class AdminController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Normalisasi array header CSV/Excel menjadi map ['nama_kolom_normalisasi' => index].
+     */
+    private function normalizeHeaderMap(array $headers): array
+    {
+        $map = [];
+        foreach ($headers as $idx => $h) {
+            $clean = strtolower(trim(str_replace(["\xEF\xBB\xBF", '"', "'"], '', (string) $h)));
+            $key = preg_replace('/[^a-z0-9_]/', '_', $clean);
+            $key = trim(preg_replace('/_+/', '_', $key), '_');
+            if ($key !== '' && !isset($map[$key])) {
+                $map[$key] = $idx;
+            }
+        }
+        return $map;
+    }
+
+    /**
+     * Ambil nilai sel pertama yang cocok dari beberapa alias nama kolom header.
+     */
+    private function rowVal(array $row, array $hMap, array $candidates, ?string $default = null): ?string
+    {
+        foreach ($candidates as $candidate) {
+            if (isset($hMap[$candidate]) && isset($row[$hMap[$candidate]])) {
+                $val = trim((string) $row[$hMap[$candidate]]);
+                if ($val !== '') {
+                    return $val;
+                }
+            }
+        }
+        return $default;
+    }
+
+    /**
+     * Cari ID record master berdasarkan pencocokan persis (case-insensitive) lalu substring.
+     */
+    private function resolveLookupId(iterable $items, ?string $rawName, string $column = 'name'): ?int
+    {
+        $needle = strtolower(trim((string) $rawName));
+        if ($needle === '' || $needle === '-') {
+            return null;
+        }
+
+        foreach ($items as $item) {
+            $value = strtolower(trim((string) ($item->{$column} ?? '')));
+            if ($value !== '' && $value === $needle) {
+                return (int) $item->id;
+            }
+        }
+
+        foreach ($items as $item) {
+            $value = strtolower(trim((string) ($item->{$column} ?? '')));
+            if ($value !== '' && (str_contains($value, $needle) || str_contains($needle, $value))) {
+                return (int) $item->id;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Parse nominal dari string Rupiah/angka berformat Indonesia atau standar menjadi float.
+     */
+    private function parseAmountValue(?string $raw, float $default = 0): float
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '') {
+            return $default;
+        }
+        if (preg_match('/^\d+(\.\d{1,2})?$/', $clean)) {
+            return (float) $clean;
+        }
+        $digits = preg_replace('/[^0-9]/', '', $clean);
+        return $digits !== '' ? (float) $digits : $default;
+    }
+
+    /**
+     * Parse berbagai format tanggal menjadi YYYY-MM-DD dengan fallback aman.
+     */
+    private function parseFlexibleDateString(?string $raw, ?string $fallback = null): ?string
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '' || $clean === '-') {
+            return $fallback;
+        }
+        try {
+            return Carbon::parse($clean)->format('Y-m-d');
+        } catch (\Throwable $e) {
+            return $fallback;
+        }
+    }
+
+    /**
+     * Normalisasi input jenis kelamin dari spreadsheet menjadi 'L', 'P', atau null.
+     */
+    private function normalizeGenderCode(?string $raw): ?string
+    {
+        $upper = strtoupper(trim((string) $raw));
+        if ($upper === '' || $upper === '-') {
+            return null;
+        }
+        if (in_array($upper, ['L', 'LAKI-LAKI', 'LAKI', 'PRIA', 'M', 'MALE'], true)) {
+            return 'L';
+        }
+        if (in_array($upper, ['P', 'PEREMPUAN', 'WANITA', 'F', 'FEMALE'], true)) {
+            return 'P';
+        }
+        return null;
     }
 }
 

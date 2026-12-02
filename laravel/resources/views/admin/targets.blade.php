@@ -311,7 +311,7 @@
                 </div>
                 <div>
                     <label for="edit_target_amount" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Nominal Target (Rp) <span class="text-rose-700">*</span></label>
-                    <input id="edit_target_amount" type="number" name="target_amount" x-model="editData.target_amount" required step="1000" min="0"
+                    <input id="edit_target_amount" type="number" name="target_amount" x-model="editData.target_amount" required step="any" min="0"
                            class="w-full min-h-[44px] px-4 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600">
                 </div>
                 <div>

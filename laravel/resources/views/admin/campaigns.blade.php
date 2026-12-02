@@ -445,6 +445,9 @@
                                 <option value="Kesehatan">Kesehatan</option>
                                 <option value="Dakwah">Dakwah</option>
                             @endif
+                            <template x-if="editModal.data.category && !Array.from($el.parentElement.options).some(o => o.value === editModal.data.category)">
+                                <option :value="editModal.data.category" x-text="editModal.data.category"></option>
+                            </template>
                         </select>
                     </div>
 

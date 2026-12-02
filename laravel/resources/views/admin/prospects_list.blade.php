@@ -27,6 +27,7 @@
         segment: '',
         potential_amount: '',
         prospect_date: '',
+        address: '',
         notes: ''
     },
     openEdit(item) {
@@ -47,6 +48,7 @@
             segment: item.segment ?? '',
             potential_amount: item.potential_amount ?? 0,
             prospect_date: item.prospect_date ? String(item.prospect_date).slice(0, 10) : '',
+            address: item.address ?? '',
             notes: item.notes ?? ''
         };
         this.showEditModal = true;
@@ -502,6 +504,10 @@
                     </div>
                 </div>
                 <div class="space-y-1">
+                    <label for="add_psp_address">Alamat</label>
+                    <input id="add_psp_address" type="text" name="address" placeholder="Alamat domisili prospek..." class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                </div>
+                <div class="space-y-1">
                     <label for="add_psp_notes">Keterangan Follow Up</label>
                     <textarea id="add_psp_notes" name="notes" rows="2" placeholder="Follow up via WA..." class="w-full border border-slate-300 rounded-xl p-3 focus:border-primary-600"></textarea>
                 </div>
@@ -644,6 +650,10 @@
                     </div>
                 </div>
                 <div class="space-y-1">
+                    <label for="edit_psp_address">Alamat</label>
+                    <input id="edit_psp_address" type="text" name="address" x-model="editData.address" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                </div>
+                <div class="space-y-1">
                     <label for="edit_psp_notes">Keterangan Follow Up</label>
                     <textarea id="edit_psp_notes" name="notes" x-model="editData.notes" rows="2" class="w-full border border-slate-300 rounded-xl p-3 focus:border-primary-600"></textarea>
                 </div>
@@ -698,7 +708,7 @@
                             <i class="fa-solid fa-download"></i> Unduh Format Template
                         </a>
                     </div>
-                    <p class="text-slate-600 leading-relaxed">No, Nama Lengkap, No HP, Email</p>
+                    <p class="text-slate-600 leading-relaxed">Tgl Prospek, Nama Lengkap, No HP, Email, Kantor Layanan, Segmen, Fundraiser, Media, Metode, Jenis, Rumpun Program, Campaign, Respon, Keterangan, Potensi Donasi, PIC Prospek</p>
                 </div>
                 <div class="flex justify-end gap-3 pt-2">
                     <button type="button" @click="showImportModal = false" class="px-5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold">Batal</button>

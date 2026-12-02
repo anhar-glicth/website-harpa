@@ -126,19 +126,40 @@
         id: null,
         donor_name: '',
         donor_phone: '',
+        donor_email: '',
         amount: '',
+        donation_date: '',
         campaign_id: '',
         payment_via_id: '',
+        payment_status: 'Success',
+        source: '',
+        pic: '',
         notes: ''
+    },
+    formatDateTimeLocal(val) {
+        if (!val) return '';
+        const str = String(val);
+        if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(str) && !str.endsWith('Z')) {
+            return str.replace(' ', 'T').slice(0, 16);
+        }
+        const d = new Date(str);
+        if (isNaN(d.getTime())) return '';
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
     },
     openEdit(item) {
         this.editData = {
             id: item.id,
             donor_name: item.donor_name ?? '',
             donor_phone: item.donor_phone ?? '',
+            donor_email: item.donor_email ?? '',
             amount: item.amount ?? '',
+            donation_date: this.formatDateTimeLocal(item.donation_date ?? item.created_at),
             campaign_id: item.campaign_id ?? '',
             payment_via_id: item.payment_via_id ?? '',
+            payment_status: item.payment_status ?? 'Success',
+            source: item.source ?? '',
+            pic: item.pic ?? '',
             notes: item.notes ?? ''
         };
         this.showEditModal = true;
@@ -601,7 +622,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
                         <label for="add_trx_amount">Nominal Donasi (Rp) <span class="text-rose-700">*</span></label>
-                        <input id="add_trx_amount" type="number" name="amount" required placeholder="Contoh: 50000" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                        <input id="add_trx_amount" type="number" name="amount" required min="1000" step="any" placeholder="Contoh: 50000" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
                     <div class="space-y-1">
                         <label for="add_trx_date">Tgl Donasi <span class="text-rose-700">*</span></label>
@@ -628,6 +649,24 @@
                         </select>
                     </div>
                 </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_trx_status">Status Pembayaran</label>
+                        <select id="add_trx_status" name="payment_status" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="Success">Success</option>
+                            <option value="Pending">Pending</option>
+                            <option value="Failed">Failed</option>
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_trx_source">Sumber / Channel</label>
+                        <input id="add_trx_source" type="text" name="source" placeholder="Web / Meta Ads" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_trx_pic">PIC</label>
+                        <input id="add_trx_pic" type="text" name="pic" placeholder="Nama PIC" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
                 <div class="space-y-1">
                     <label for="add_trx_notes">Keterangan / Doa</label>
                     <textarea id="add_trx_notes" name="notes" rows="2" placeholder="Catatan transaksi atau titipan doa donatur..." class="w-full border border-slate-300 rounded-xl p-3 focus:border-primary-600"></textarea>
@@ -643,7 +682,7 @@
     {{-- Modal Edit Transaksi --}}
     <div x-show="showEditModal" x-cloak @keydown.escape.window="showEditModal = false" role="dialog" aria-modal="true" aria-labelledby="edit-trx-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-slate-900/60" @click="showEditModal = false"></div>
-        <div class="relative z-10 bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div class="relative z-10 bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h2 id="edit-trx-title" class="text-base font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
                     <i class="fa-solid fa-pen-to-square text-primary-600"></i> Edit Data Transaksi
@@ -659,9 +698,25 @@
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
-                        <label for="edit_trx_amount">Nominal Donasi (Rp) <span class="text-rose-700">*</span></label>
-                        <input id="edit_trx_amount" type="number" name="amount" x-model="editData.amount" required class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                        <label for="edit_trx_phone">No HP / WA Donatur</label>
+                        <input id="edit_trx_phone" type="text" name="donor_phone" x-model="editData.donor_phone" placeholder="Contoh: 08123456789" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
+                    <div class="space-y-1">
+                        <label for="edit_trx_email">Email Donatur</label>
+                        <input id="edit_trx_email" type="email" name="donor_email" x-model="editData.donor_email" placeholder="Contoh: donatur@email.com" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_trx_amount">Nominal Donasi (Rp) <span class="text-rose-700">*</span></label>
+                        <input id="edit_trx_amount" type="number" name="amount" x-model="editData.amount" required min="1000" step="any" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_trx_date">Tgl Donasi <span class="text-rose-700">*</span></label>
+                        <input id="edit_trx_date" type="datetime-local" name="donation_date" x-model="editData.donation_date" required class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
                         <label for="edit_trx_campaign">Program Donasi <span class="text-rose-700">*</span></label>
                         <select id="edit_trx_campaign" name="campaign_id" x-model="editData.campaign_id" required class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
@@ -671,15 +726,33 @@
                             @endforeach
                         </select>
                     </div>
+                    <div class="space-y-1">
+                        <label for="edit_trx_payment">Via Bayar</label>
+                        <select id="edit_trx_payment" name="payment_via_id" x-model="editData.payment_via_id" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Via Bayar</option>
+                            @foreach($paymentVias as $pv)
+                                <option value="{{ $pv->id }}">{{ $pv->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
-                <div class="space-y-1">
-                    <label for="edit_trx_payment">Via Bayar</label>
-                    <select id="edit_trx_payment" name="payment_via_id" x-model="editData.payment_via_id" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
-                        <option value="">Pilih Via Bayar</option>
-                        @foreach($paymentVias as $pv)
-                            <option value="{{ $pv->id }}">{{ $pv->name }}</option>
-                        @endforeach
-                    </select>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_trx_status">Status Pembayaran</label>
+                        <select id="edit_trx_status" name="payment_status" x-model="editData.payment_status" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="Success">Success</option>
+                            <option value="Pending">Pending</option>
+                            <option value="Failed">Failed</option>
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_trx_source">Sumber / Channel</label>
+                        <input id="edit_trx_source" type="text" name="source" x-model="editData.source" placeholder="Web / Meta Ads" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_trx_pic">PIC</label>
+                        <input id="edit_trx_pic" type="text" name="pic" x-model="editData.pic" placeholder="Nama PIC" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
                 </div>
                 <div class="space-y-1">
                     <label for="edit_trx_notes">Keterangan / Doa</label>
@@ -803,9 +876,9 @@
                         </a>
                     </div>
                     <ul class="list-disc list-inside space-y-1 text-[11px] leading-relaxed">
-                        <li><strong>Format Google Sheets Harpa:</strong> Donatur, Nominal, Whatsapp, Campaign, Program, Bank, Payment Status, Date &amp; Time, ID Transaksi, Sumber, PIC.</li>
-                        <li><strong>Format Standar Website:</strong> ID Transaksi, Nama Lengkap, No HP, Nominal Donasi, Program Donasi, Via Bayar, Tgl Donasi.</li>
-                        <li>Maksimal ukuran file 50 MB (mendukung 20.000+ baris transaksi sekaligus).</li>
+                        <li><strong>Format Template CSV:</strong> ID Transaksi, Donatur, Nominal, Whatsapp, Email, Campaign, Program, Bank, Payment Status, Date &amp; Time, Sumber, PIC, Keterangan.</li>
+                        <li>Mendukung alias header standar lain seperti <code>Nama Lengkap</code>, <code>No HP</code>, <code>Nominal Donasi</code>, <code>Program Donasi</code>, <code>Via Bayar</code>, <code>Tgl Donasi</code>.</li>
+                        <li>Maksimal ukuran file 50 MB (mendukung 50.000+ baris transaksi sekaligus).</li>
                     </ul>
                 </div>
 

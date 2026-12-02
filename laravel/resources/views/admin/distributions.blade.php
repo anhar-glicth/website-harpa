@@ -30,7 +30,7 @@
         this.editData = {
             id: item.id,
             distribution_code: item.distribution_code ?? ('DIS-' + item.id),
-            program_id: item.program_id,
+            program_id: item.program_id ?? '',
             recipient_name: item.recipient_name ?? '',
             pic_name: item.pic_name ?? item.recipient_name ?? '',
             pic_phone: item.pic_phone ?? '',
@@ -379,7 +379,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label for="add_dist_amount" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Rilis Nominal (Rp) <span class="text-rose-700">*</span></label>
-                        <input id="add_dist_amount" type="number" name="amount" required min="1000" step="1000" placeholder="Contoh: 1000000"
+                        <input id="add_dist_amount" type="number" name="amount" required min="1000" step="any" placeholder="Contoh: 1000000"
                                class="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-500">
                     </div>
                     <div>
@@ -415,7 +415,7 @@
                     </div>
                     <div>
                         <label for="add_dist_pm" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Jumlah PM (Jiwa)</label>
-                        <input id="add_dist_pm" type="number" name="pm_count" value="1" min="1"
+                        <input id="add_dist_pm" type="number" name="pm_count" value="1" min="0"
                                class="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800">
                     </div>
                 </div>
@@ -497,7 +497,7 @@
                     <div>
                         <label for="edit_dist_program" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Master Program <span class="text-slate-600 font-normal lowercase">(opsional)</span></label>
                         <select id="edit_dist_program" name="program_id" x-model="editData.program_id" class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800">
-                            <option :value="null">-- Non-Program / Penyaluran Umum --</option>
+                            <option value="">-- Non-Program / Penyaluran Umum --</option>
                             @foreach($programs as $prog)
                                 <option value="{{ $prog->id }}">{{ $prog->name }} {{ $prog->programGroup ? '(' . $prog->programGroup->name . ')' : '' }}</option>
                             @endforeach
@@ -507,35 +507,36 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Nama PIC / Penerima <span class="text-rose-500">*</span></label>
-                        <input type="text" name="pic_name" x-model="editData.pic_name" required
-                               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_pic_name" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Nama PIC / Penerima <span class="text-rose-700">*</span></label>
+                        <input id="edit_dist_pic_name" type="text" name="pic_name" x-model="editData.pic_name" required
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                         <input type="hidden" name="recipient_name" :value="editData.pic_name">
                     </div>
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Kontak PIC (No. HP/WA)</label>
-                        <input type="text" name="pic_phone" x-model="editData.pic_phone"
-                               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_pic_phone" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Kontak PIC (No. HP/WA)</label>
+                        <input id="edit_dist_pic_phone" type="text" name="pic_phone" x-model="editData.pic_phone"
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Rilis Nominal (Rp) <span class="text-rose-500">*</span></label>
-                        <input type="number" name="amount" x-model="editData.amount" required min="1000" step="1000"
-                               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_amount" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Rilis Nominal (Rp) <span class="text-rose-700">*</span></label>
+                        <input id="edit_dist_amount" type="number" name="amount" x-model="editData.amount" required min="1000" step="any"
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Tgl Penyaluran <span class="text-rose-500">*</span></label>
-                        <input type="date" name="distribution_date" x-model="editData.distribution_date" required
-                               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_date" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Tgl Penyaluran <span class="text-rose-700">*</span></label>
+                        <input id="edit_dist_date" type="date" name="distribution_date" x-model="editData.distribution_date" required
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Kategori Asnaf</label>
-                        <select name="asnaf" x-model="editData.asnaf" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_asnaf" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Kategori Asnaf</label>
+                        <select id="edit_dist_asnaf" name="asnaf" x-model="editData.asnaf" class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                            <option value="">-- Pilih Asnaf --</option>
                             <option value="Non Asnaf">Non Asnaf</option>
                             <option value="Fakir">Fakir</option>
                             <option value="Miskin">Miskin</option>
@@ -548,8 +549,9 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Sumber Dana</label>
-                        <select name="source_of_fund" x-model="editData.source_of_fund" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_source" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Sumber Dana</label>
+                        <select id="edit_dist_source" name="source_of_fund" x-model="editData.source_of_fund" class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                            <option value="">-- Pilih Sumber Dana --</option>
                             <option value="Infak/Shodaqoh">Infak/Shodaqoh</option>
                             <option value="Program">Program</option>
                             <option value="Zakat">Zakat</option>
@@ -557,26 +559,26 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Jumlah PM (Jiwa)</label>
-                        <input type="number" name="pm_count" x-model="editData.pm_count" min="1"
-                               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_pm" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Jumlah PM (Jiwa)</label>
+                        <input id="edit_dist_pm" type="number" name="pm_count" x-model="editData.pm_count" min="0"
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Kota / Kabupaten</label>
-                        <input type="text" name="city" x-model="editData.city"
-                               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_city" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Kota / Kabupaten</label>
+                        <input id="edit_dist_city" type="text" name="city" x-model="editData.city"
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Provinsi</label>
-                        <input type="text" name="province" x-model="editData.province"
-                               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_province" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Provinsi</label>
+                        <input id="edit_dist_province" type="text" name="province" x-model="editData.province"
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Status</label>
-                        <select name="status" x-model="editData.status" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                        <label for="edit_dist_status" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Status</label>
+                        <select id="edit_dist_status" name="status" x-model="editData.status" class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
                             <option value="Tersalur">Tersalur</option>
                             <option value="Proses">Proses</option>
                         </select>
@@ -584,9 +586,9 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-black text-slate-600 uppercase tracking-wider mb-1">Keterangan / Notes</label>
-                    <textarea name="notes" rows="2" x-model="editData.notes"
-                              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none resize-none"></textarea>
+                    <label for="edit_dist_notes" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Keterangan / Notes</label>
+                    <textarea id="edit_dist_notes" name="notes" rows="2" x-model="editData.notes"
+                              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none resize-none"></textarea>
                 </div>
 
                 <div class="flex gap-3 pt-2">
@@ -679,7 +681,7 @@
                             <i class="fa-solid fa-download"></i> Unduh Format Template
                         </a>
                     </div>
-                    <p class="text-xs text-slate-600 leading-relaxed">No, ID Penyaluran, Tgl Penyaluran, Program, Nominal, Nama PIC, Kontak PIC, Tgl Insert, Kota/Kab, Provinsi</p>
+                    <p class="text-xs text-slate-600 leading-relaxed">ID Penyaluran, Tgl Penyaluran, Program, Nominal, Nama PIC, Kontak PIC, Asnaf, Sumber Dana, Jumlah PM, Kota/Kab, Provinsi, Status, Keterangan</p>
                 </div>
 
                 <div>

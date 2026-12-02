@@ -654,7 +654,7 @@
                             <i class="fa-solid fa-download"></i> Unduh Format Template
                         </a>
                     </div>
-                    <p class="text-slate-600 leading-relaxed">No, ID Calon Donatur, Nama Lengkap / Mitra, Tgl Insert, No HP / WhatsApp, Email</p>
+                    <p class="text-slate-600 leading-relaxed">Tgl Prospek, Nama Lengkap / Mitra, No HP / WhatsApp, Email, Kantor Layanan, PIC Prospek, Media, Metode, Campaign, Respon, Potensi Donasi, Alamat, Keterangan</p>
                 </div>
                 <div class="flex justify-end gap-3 pt-2">
                     <button type="button" @click="showImportModal = false" class="px-5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold">Batal</button>

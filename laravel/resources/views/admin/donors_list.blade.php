@@ -16,8 +16,11 @@
         name: '',
         email: '',
         phone: '',
-        gender: 'L',
+        gender: '',
         office_id: '',
+        pic_prospect_id: '',
+        source_info: '',
+        prospect_date: '',
         segment: '',
         address: ''
     },
@@ -27,8 +30,11 @@
             name: item.name ?? '',
             email: item.email ?? '',
             phone: item.phone ?? '',
-            gender: item.gender ?? 'L',
+            gender: item.gender ?? '',
             office_id: item.office_id ?? '',
+            pic_prospect_id: item.pic_prospect_id ?? '',
+            source_info: item.source_info ?? '',
+            prospect_date: item.prospect_date ? String(item.prospect_date).slice(0, 10) : '',
             segment: item.segment ?? '',
             address: item.address ?? ''
         };
@@ -632,6 +638,21 @@
                         <input id="add_donor_segment" type="text" name="segment" placeholder="Digital/Web" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
                 </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_donor_pic">PIC Prospek</label>
+                        <select id="add_donor_pic" name="pic_prospect_id" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih PIC Prospek</option>
+                            @foreach($picUsers as $pic)
+                                <option value="{{ $pic->id }}">{{ $pic->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_donor_source">Sumber Informasi</label>
+                        <input id="add_donor_source" type="text" name="source_info" placeholder="Contoh: WEB, Meta Ads" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
                 <div class="space-y-1">
                     <label for="add_donor_address">Alamat Lengkap</label>
                     <textarea id="add_donor_address" name="address" rows="2" class="w-full border border-slate-300 rounded-xl p-3 focus:border-primary-600"></textarea>
@@ -669,6 +690,7 @@
                     <div class="space-y-1">
                         <label for="edit_donor_gender">Jenis Kelamin</label>
                         <select id="edit_donor_gender" name="gender" x-model="editData.gender" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Jenis Kelamin</option>
                             <option value="L">Laki-Laki</option>
                             <option value="P">Perempuan</option>
                         </select>
@@ -691,6 +713,25 @@
                     <div class="space-y-1">
                         <label for="edit_donor_segment">Segmen</label>
                         <input id="edit_donor_segment" type="text" name="segment" x-model="editData.segment" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_donor_pic">PIC Prospek</label>
+                        <select id="edit_donor_pic" name="pic_prospect_id" x-model="editData.pic_prospect_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih PIC Prospek</option>
+                            @foreach($picUsers as $pic)
+                                <option value="{{ $pic->id }}">{{ $pic->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_donor_source">Sumber Informasi</label>
+                        <input id="edit_donor_source" type="text" name="source_info" x-model="editData.source_info" placeholder="WEB / Meta Ads" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_donor_prospect_date">Tgl Prospek</label>
+                        <input id="edit_donor_prospect_date" type="date" name="prospect_date" x-model="editData.prospect_date" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
                 </div>
                 <div class="space-y-1">
@@ -748,7 +789,7 @@
                             <i class="fa-solid fa-download"></i> Unduh Format Template
                         </a>
                     </div>
-                    <p class="text-slate-600 leading-relaxed">No, ID Donatur, Nama Lengkap, Jenis Kelamin (L/P), No. HP / WhatsApp, Email, Alamat, Segmen Donatur</p>
+                    <p class="text-slate-600 leading-relaxed">Nama Lengkap, Jenis Kelamin (L/P), No. HP / WhatsApp, Email, Kantor Layanan, Segmen Donatur, PIC Prospek, Sumber Informasi, Alamat</p>
                 </div>
                 <div class="flex justify-end gap-3 pt-2">
                     <button type="button" @click="showImportModal = false" class="px-5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold">Batal</button>
