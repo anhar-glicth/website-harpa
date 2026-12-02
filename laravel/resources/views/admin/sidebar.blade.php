@@ -142,8 +142,8 @@
     @endif
 
     <!-- 3. ADMIN MANAGEMENT GROUP -->
-    @if(Auth::user()->canAccessMenu('users') || Auth::user()->canAccessMenu('offices') || Auth::user()->canAccessMenu('karyawan') || Auth::user()->canAccessMenu('donor_channels') || Auth::user()->canAccessMenu('program_groups') || Auth::user()->canAccessMenu('programs') || Auth::user()->canAccessMenu('payment_via') || Auth::user()->canAccessMenu('prospect_media') || Auth::user()->canAccessMenu('prospect_methods') || Auth::user()->canAccessMenu('prospect_types') || Auth::user()->canAccessMenu('fundraisers') || Auth::user()->canAccessMenu('prospect_responses') || Auth::user()->canAccessMenu('targets') || Auth::user()->canAccessMenu('settings'))
-    <div x-data="{ isOpen: {{ in_array($active, ['users', 'offices', 'karyawan', 'donor_channels', 'program_groups', 'programs', 'payment_via', 'prospect_media', 'prospect_methods', 'prospect_types', 'fundraisers', 'prospect_responses', 'targets', 'settings']) ? 'true' : 'false' }} }" class="border-t border-slate-200">
+    @if(Auth::user()->canAccessMenu('users') || Auth::user()->canAccessMenu('offices') || Auth::user()->canAccessMenu('karyawan') || Auth::user()->canAccessMenu('donor_channels') || Auth::user()->canAccessMenu('program_groups') || Auth::user()->canAccessMenu('programs') || Auth::user()->canAccessMenu('payment_via') || Auth::user()->canAccessMenu('donor_badges') || Auth::user()->canAccessMenu('prospect_media') || Auth::user()->canAccessMenu('prospect_methods') || Auth::user()->canAccessMenu('prospect_types') || Auth::user()->canAccessMenu('fundraisers') || Auth::user()->canAccessMenu('prospect_responses') || Auth::user()->canAccessMenu('targets') || Auth::user()->canAccessMenu('settings'))
+    <div x-data="{ isOpen: {{ in_array($active, ['users', 'offices', 'karyawan', 'donor_channels', 'program_groups', 'programs', 'payment_via', 'donor_badges', 'prospect_media', 'prospect_methods', 'prospect_types', 'fundraisers', 'prospect_responses', 'targets', 'settings']) ? 'true' : 'false' }} }" class="border-t border-slate-200">
         <button type="button" @click="isOpen = !isOpen" :aria-expanded="isOpen ? 'true' : 'false'" :class="isOpen ? 'bg-[#063f5c] text-white' : 'bg-white text-slate-800 hover:bg-slate-50 hover:text-[#063f5c]'" class="{{ $groupBtnBase }}">
             <span class="text-xs font-black uppercase tracking-wider">Admin Management</span>
             <i class="fa-solid fa-chevron-up text-xs transition-transform duration-300" :class="!isOpen ? 'rotate-180' : ''" aria-hidden="true"></i>
@@ -209,6 +209,15 @@
                     <i class="fa-solid fa-credit-card text-xs" aria-hidden="true"></i>
                 </div>
                 <span class="whitespace-nowrap">Via Bayar</span>
+            </a>
+            @endif
+
+            @if(Auth::user()->canAccessMenu('donor_badges'))
+            <a href="{{ route('admin.donor_badges') }}" class="{{ $menuLinkBase }} {{ $active === 'donor_badges' ? $menuLinkActive : $menuLinkIdle }}">
+                <div class="{{ $iconBoxBase }} {{ $active === 'donor_badges' ? $iconBoxActive : $iconBoxIdle }}">
+                    <i class="fa-solid fa-award text-xs" aria-hidden="true"></i>
+                </div>
+                <span class="whitespace-nowrap">Badge Penghargaan</span>
             </a>
             @endif
 

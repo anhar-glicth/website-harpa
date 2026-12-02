@@ -334,6 +334,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter badge" name="badge" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
+                                    @foreach($donorBadges as $bd)
+                                        <option value="{{ $bd->name }}" {{ request('badge') === $bd->name ? 'selected' : '' }}>{{ $bd->name }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                         </div>
@@ -507,13 +510,21 @@
                                         </span>
                                     </td>
                                     <td class="py-3.5 px-4 text-slate-600">{{ $donor->donations_count > 0 ? 'AKTIF' : 'PASIF' }}</td>
-                                    <td class="py-3.5 px-4 font-bold text-amber-800">
-                                        @if(($donor->donations_sum_amount ?? 0) >= 10000000)
-                                            PLATINUM
-                                        @elseif(($donor->donations_sum_amount ?? 0) >= 2000000)
-                                            GOLD
+                                    <td class="py-3.5 px-4 whitespace-nowrap">
+                                        @php
+                                            $resolvedBadge = \App\Models\DonorBadge::resolveForStats(
+                                                (float) ($donor->donations_sum_amount ?? 0),
+                                                (int) ($donor->success_donations_count ?? $donor->donations_count ?? 0),
+                                                $donorBadges
+                                            );
+                                        @endphp
+                                        @if($resolvedBadge)
+                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-black uppercase tracking-wider {{ $resolvedBadge->pillClasses() }}">
+                                                <i class="{{ $resolvedBadge->icon ?: 'fa-solid fa-medal' }}" aria-hidden="true"></i>
+                                                {{ $resolvedBadge->name }}
+                                            </span>
                                         @else
-                                            SILVER
+                                            <span class="text-slate-500 text-xs font-semibold">-</span>
                                         @endif
                                     </td>
                                     <td class="py-3.5 px-4 text-center font-mono font-bold text-slate-900">{{ number_format($donor->donations_count ?? 0) }}</td>

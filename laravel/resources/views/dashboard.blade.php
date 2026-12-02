@@ -46,7 +46,7 @@
                         <span class="text-xs font-bold text-slate-600 uppercase tracking-widest block leading-none">Total Donasi Anda</span>
                         <h2 class="text-xl sm:text-2xl font-montserrat font-black text-slate-800 leading-none mt-1.5">
                             Rp {{ number_format($totalDonated, 0, ',', '.') }}
-                        </h3>
+                        </h2>
                     </div>
                 </div>
 
@@ -59,10 +59,70 @@
                         <span class="text-xs font-bold text-slate-600 uppercase tracking-widest block leading-none">Total Zakat Anda</span>
                         <h2 class="text-xl sm:text-2xl font-montserrat font-black text-slate-800 leading-none mt-1.5">
                             Rp {{ number_format($totalZakat, 0, ',', '.') }}
-                        </h3>
+                        </h2>
                     </div>
                 </div>
             </div>
+
+            {{-- Badge Penghargaan Donatur (Dinamis dari Master Badge) --}}
+            @if(isset($badgeSummary) && $badgeSummary['all_tiers']->isNotEmpty())
+                @php
+                    $currBadge = $badgeSummary['current'];
+                    $nextBadge = $badgeSummary['next'];
+                @endphp
+                <div class="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="space-y-1">
+                            <span class="text-xs font-black uppercase tracking-widest text-slate-600 block">Badge Penghargaan Anda</span>
+                            @if($currBadge)
+                                <div class="flex items-center gap-3 pt-1">
+                                    <span class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border text-xs font-black uppercase tracking-wider {{ $currBadge->pillClasses() }}">
+                                        <i class="{{ $currBadge->icon ?: 'fa-solid fa-medal' }}" aria-hidden="true"></i>
+                                        {{ $currBadge->name }}
+                                    </span>
+                                    @if($currBadge->description)
+                                        <span class="text-xs font-semibold text-slate-600">{{ $currBadge->description }}</span>
+                                    @endif
+                                </div>
+                            @endif
+                        </div>
+                        <div class="text-xs font-bold text-slate-700 sm:text-right">
+                            <span>{{ number_format($badgeSummary['total_count'] ?? 0) }}x Transaksi Sukses</span>
+                        </div>
+                    </div>
+
+                    @if($nextBadge)
+                        <div class="space-y-1.5 pt-1">
+                            <div class="flex items-center justify-between text-xs font-bold text-slate-700">
+                                <span>Progres menuju tier <strong class="text-[#063f5c]">{{ $nextBadge->name }}</strong></span>
+                                <span class="font-mono">{{ $badgeSummary['progress_percent'] }}%</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                                <div class="h-full bg-[#063f5c] rounded-full transition-all duration-300" style="width: {{ $badgeSummary['progress_percent'] }}%;"></div>
+                            </div>
+                            <p class="text-[11px] font-semibold text-slate-600">
+                                @if($badgeSummary['remaining_amount'] > 0)
+                                    Tambahan <strong class="text-slate-900">Rp {{ number_format($badgeSummary['remaining_amount'], 0, ',', '.') }}</strong> lagi untuk meraih badge <strong>{{ $nextBadge->name }}</strong>.
+                                @elseif((int) $nextBadge->min_transactions > (int) $badgeSummary['total_count'])
+                                    Butuh <strong class="text-slate-900">{{ $nextBadge->min_transactions - $badgeSummary['total_count'] }}x</strong> transaksi donasi lagi untuk meraih badge <strong>{{ $nextBadge->name }}</strong>.
+                                @endif
+                            </p>
+                        </div>
+                    @else
+                        <p class="text-xs font-semibold text-emerald-700">Selamat! Anda telah mencapai tier badge tertinggi.</p>
+                    @endif
+
+                    <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                        @foreach($badgeSummary['all_tiers'] as $tier)
+                            @php $isOwned = $currBadge && (int) $currBadge->id === (int) $tier->id; @endphp
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-[11px] font-bold {{ $isOwned ? $tier->pillClasses() . ' ring-2 ring-[#063f5c]/20' : 'bg-slate-50 text-slate-600 border-slate-200' }}">
+                                <i class="{{ $tier->icon ?: 'fa-solid fa-medal' }}" aria-hidden="true"></i>
+                                {{ $tier->name }} (Rp {{ number_format($tier->min_amount, 0, ',', '.') }}+)
+                            </span>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
 
             <!-- Donation History -->
             <div class="bg-white border border-slate-100 rounded-3xl p-6 sm:p-8 space-y-6 shadow-sm">

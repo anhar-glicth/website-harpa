@@ -187,7 +187,7 @@ class User extends Authenticatable
 
         return match ($this->role) {
             self::ROLE_OPERATOR => in_array($menuKey, [
-                'dashboard', 'offices', 'donor_channels', 'payment_via',
+                'dashboard', 'offices', 'donor_channels', 'payment_via', 'donor_badges',
                 'prospect_media', 'prospect_methods', 'prospect_types', 'fundraisers',
                 'prospect_responses', 'donors_list', 'transactions_list', 'transactions_dashboard',
                 'prospects_list', 'potential_donors', 'attendance', 'tasks'
@@ -202,7 +202,7 @@ class User extends Authenticatable
                 'distribution_dashboard', 'distributions', 'donors_list', 'attendance', 'tasks'
             ]),
             self::ROLE_CRM_STAFF => in_array($menuKey, [
-                'dashboard', 'analytics', 'prospect_media', 'prospect_methods',
+                'dashboard', 'analytics', 'donor_badges', 'prospect_media', 'prospect_methods',
                 'prospect_types', 'prospect_responses', 'targets', 'donors_list', 'donors_dashboard',
                 'prospects_list', 'potential_donors', 'prospects_dashboard', 'target_vs_achievement',
                 'rfm_dashboard', 'attendance', 'tasks'
@@ -270,6 +270,25 @@ class User extends Authenticatable
     public function zakats()
     {
         return $this->hasMany(Zakat::class);
+    }
+
+    /**
+     * Hitung ringkasan badge penghargaan & progres tier donatur ini dari transaksi sukses.
+     */
+    public function resolveBadgeSummary(): array
+    {
+        $stats = $this->donations()
+            ->where('payment_status', 'Success')
+            ->selectRaw('COALESCE(SUM(amount), 0) as total_amount, COUNT(*) as total_count')
+            ->first();
+
+        $totalAmount = (float) ($stats->total_amount ?? 0);
+        $totalCount  = (int) ($stats->total_count ?? 0);
+
+        return array_merge(
+            DonorBadge::progressForStats($totalAmount, $totalCount),
+            ['total_amount' => $totalAmount, 'total_count' => $totalCount]
+        );
     }
 
     /**

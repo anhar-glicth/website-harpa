@@ -147,6 +147,12 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::put('/admin/targets/{id}/update', [AdminController::class, 'updateTarget'])->name('admin.targets.update');
     Route::delete('/admin/targets/{id}/delete', [AdminController::class, 'deleteTarget'])->name('admin.targets.delete');
     Route::get('/admin/targets/export', [AdminController::class, 'exportTargets'])->name('admin.targets.export');
+
+    // Master Badge Penghargaan Donatur
+    Route::get('/admin/donor-badges', [AdminController::class, 'donorBadgesList'])->name('admin.donor_badges');
+    Route::post('/admin/donor-badges/store', [AdminController::class, 'storeDonorBadge'])->name('admin.donor_badges.store');
+    Route::put('/admin/donor-badges/{id}/update', [AdminController::class, 'updateDonorBadge'])->name('admin.donor_badges.update');
+    Route::delete('/admin/donor-badges/{id}/delete', [AdminController::class, 'deleteDonorBadge'])->name('admin.donor_badges.delete');
     
     // Global Staff Monitoring Routes
     Route::get('/admin/attendance', [AdminController::class, 'attendanceList'])->name('admin.attendance');

@@ -31,6 +31,7 @@ class DonorDashboardController extends Controller
 
         $todayAttendance = collect();
         $todos = TodoList::where('user_id', $userId)->latest()->get();
+        $badgeSummary = Auth::user()->resolveBadgeSummary();
 
         // Absensi hanya untuk staff internal (bukan donatur)
         if (!Auth::user()->isUser()) {
@@ -39,7 +40,7 @@ class DonorDashboardController extends Controller
                 ->get();
         }
 
-        return view('dashboard', compact('donations', 'totalDonated', 'totalZakat', 'todayAttendance', 'todos'));
+        return view('dashboard', compact('donations', 'totalDonated', 'totalZakat', 'todayAttendance', 'todos', 'badgeSummary'));
     }
 
     public function zakatIndex()

@@ -86,7 +86,7 @@
                             <select id="donor_dash_office" name="office_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[160px]">
                                 <option value="">Pilih Kantor</option>
                                 @foreach($offices as $ofc)
-                                    <option value="{{ $ofc->id }}">{{ $ofc->name }}</option>
+                                    <option value="{{ $ofc->id }}" {{ (string) request('office_id') === (string) $ofc->id ? 'selected' : '' }}>{{ $ofc->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -95,7 +95,7 @@
                             <select id="donor_dash_category" name="category" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[100px]">
                                 <option value="All">All</option>
                                 @foreach($categories as $ct)
-                                    <option value="{{ $ct }}">{{ $ct }}</option>
+                                    <option value="{{ $ct }}" {{ request('category') === $ct ? 'selected' : '' }}>{{ $ct }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -104,7 +104,7 @@
                             <select id="donor_dash_badge" name="badge" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[100px]">
                                 <option value="All">All</option>
                                 @foreach($badges as $bd)
-                                    <option value="{{ $bd }}">{{ $bd }}</option>
+                                    <option value="{{ $bd }}" {{ request('badge') === $bd ? 'selected' : '' }}>{{ $bd }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -294,7 +294,8 @@
                                     <td class="py-3 px-4 text-slate-800">{{ $td['segment'] }}</td>
                                     <td class="py-3 px-4 font-bold text-emerald-700">{{ $td['category'] }}</td>
                                     <td class="py-3 px-4 whitespace-nowrap">
-                                        <span class="inline-block whitespace-nowrap text-xs font-bold text-amber-800">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-black uppercase tracking-wider {{ $td['badge_classes'] ?? 'bg-amber-50 text-amber-800 border-amber-300' }}">
+                                            <i class="{{ $td['badge_icon'] ?? 'fa-solid fa-medal' }}" aria-hidden="true"></i>
                                             {{ $td['badge'] }}
                                         </span>
                                     </td>

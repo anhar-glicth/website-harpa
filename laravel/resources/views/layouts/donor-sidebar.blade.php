@@ -10,7 +10,7 @@
             </div>
         @endif
         
-        <div class="space-y-1">
+        <div class="space-y-1.5">
             @if(Auth::user()->role === 'admin')
                 <p class="text-xs font-black text-slate-600 uppercase tracking-widest leading-none">Administrator</p>
             @elseif(Auth::user()->role === 'field_worker')
@@ -20,6 +20,19 @@
             @endif
             <p class="text-base font-black text-slate-900 tracking-tighter truncate">{{ Auth::user()->name }}</p>
             <span class="text-xs font-bold text-slate-600 block tracking-wider truncate">{{ Auth::user()->email }}</span>
+            @if(Auth::user()->isUser())
+                @php
+                    $sidebarBadge = ($badgeSummary ?? Auth::user()->resolveBadgeSummary())['current'] ?? null;
+                @endphp
+                @if($sidebarBadge)
+                    <div class="pt-1.5">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-black uppercase tracking-wider {{ $sidebarBadge->pillClasses() }}" title="{{ $sidebarBadge->description }}">
+                            <i class="{{ $sidebarBadge->icon ?: 'fa-solid fa-medal' }}" aria-hidden="true"></i>
+                            {{ $sidebarBadge->name }}
+                        </span>
+                    </div>
+                @endif
+            @endif
         </div>
         <div class="flex gap-2 justify-center pt-2">
             <a href="{{ route('profile.custom') }}" class="px-5 py-2.5 min-h-[44px] inline-flex items-center bg-slate-100 hover:bg-primary-50 text-slate-700 hover:text-primary-700 rounded-xl text-xs font-black uppercase tracking-widest transition-colors shadow-sm">

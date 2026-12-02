@@ -24,6 +24,7 @@ use App\Models\ProspectType;
 use App\Models\Fundraiser;
 use App\Models\MasterProspectResponse;
 use App\Models\MasterTarget;
+use App\Models\DonorBadge;
 use App\Models\Target;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -3019,6 +3020,112 @@ class AdminController extends Controller
         return redirect()->back()->with('success', 'Respon Prospek berhasil dihapus.');
     }
 
+    // Master Badge Penghargaan Donatur
+
+    public function donorBadgesList(Request $request)
+    {
+        if (!Auth::user()->canAccessMenu('donor_badges')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin mengelola Badge Penghargaan.');
+        }
+
+        $query = DonorBadge::query();
+
+        if ($request->filled('keyword')) {
+            $keyword = $request->keyword;
+            $query->where(function ($q) use ($keyword) {
+                $q->where('name', 'like', "%{$keyword}%")
+                  ->orWhere('description', 'like', "%{$keyword}%");
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        $badges = $query->orderBy('min_amount')->orderBy('sort_order')->paginate(10)->withQueryString();
+
+        return view('admin.donor_badges', [
+            'badges' => $badges,
+            'active' => 'donor_badges',
+        ]);
+    }
+
+    public function storeDonorBadge(Request $request)
+    {
+        if (!Auth::user()->canAccessMenu('donor_badges')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak.');
+        }
+
+        $validated = $request->validate([
+            'name'             => 'required|string|max:100|unique:donor_badges,name',
+            'min_amount'       => 'required|numeric|min:0',
+            'min_transactions' => 'nullable|integer|min:0',
+            'icon'             => 'nullable|string|max:100',
+            'color'            => 'required|in:slate,amber,sky,emerald,indigo,rose',
+            'description'      => 'nullable|string|max:255',
+            'sort_order'       => 'nullable|integer|min:0',
+            'status'           => 'required|in:Aktif,Non-Aktif',
+        ]);
+
+        DonorBadge::create([
+            'name'             => strtoupper(trim($validated['name'])),
+            'min_amount'       => (float) $validated['min_amount'],
+            'min_transactions' => (int) ($validated['min_transactions'] ?? 0),
+            'icon'             => $validated['icon'] ?: 'fa-solid fa-medal',
+            'color'            => $validated['color'],
+            'description'      => $validated['description'] ?? null,
+            'sort_order'       => (int) ($validated['sort_order'] ?? 0),
+            'status'           => $validated['status'],
+        ]);
+
+        return redirect()->back()->with('success', 'Badge penghargaan baru berhasil ditambahkan.');
+    }
+
+    public function updateDonorBadge(Request $request, $id)
+    {
+        if (!Auth::user()->canAccessMenu('donor_badges')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak.');
+        }
+
+        $badge = DonorBadge::findOrFail($id);
+
+        $validated = $request->validate([
+            'name'             => 'required|string|max:100|unique:donor_badges,name,' . $id,
+            'min_amount'       => 'required|numeric|min:0',
+            'min_transactions' => 'nullable|integer|min:0',
+            'icon'             => 'nullable|string|max:100',
+            'color'            => 'required|in:slate,amber,sky,emerald,indigo,rose',
+            'description'      => 'nullable|string|max:255',
+            'sort_order'       => 'nullable|integer|min:0',
+            'status'           => 'required|in:Aktif,Non-Aktif',
+        ]);
+
+        $badge->update([
+            'name'             => strtoupper(trim($validated['name'])),
+            'min_amount'       => (float) $validated['min_amount'],
+            'min_transactions' => (int) ($validated['min_transactions'] ?? 0),
+            'icon'             => $validated['icon'] ?: 'fa-solid fa-medal',
+            'color'            => $validated['color'],
+            'description'      => $validated['description'] ?? null,
+            'sort_order'       => (int) ($validated['sort_order'] ?? 0),
+            'status'           => $validated['status'],
+        ]);
+
+        return redirect()->back()->with('success', 'Badge penghargaan berhasil diperbarui.');
+    }
+
+    public function deleteDonorBadge($id)
+    {
+        if (!Auth::user()->canAccessMenu('donor_badges')) {
+            return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak.');
+        }
+
+        $badge = DonorBadge::findOrFail($id);
+        $badge->delete();
+
+        return redirect()->back()->with('success', 'Badge penghargaan berhasil dihapus.');
+    }
+
     // Master Target
 
     public function targetsList(Request $request)
@@ -3160,6 +3267,9 @@ class AdminController extends Controller
         $query = User::where('role', 'user')
             ->with(['office', 'latestDonation.campaign', 'latestDonation.paymentVia'])
             ->withCount('donations')
+            ->withCount(['donations as success_donations_count' => function ($q) {
+                $q->where('payment_status', 'Success');
+            }])
             ->withSum(['donations' => function($q) {
                 $q->where('payment_status', 'Success');
             }], 'amount');
@@ -3208,6 +3318,9 @@ class AdminController extends Controller
         if ($request->filled('rfm_alltime') && $request->rfm_alltime !== 'All') {
             $query->where('rfm_alltime', $request->rfm_alltime);
         }
+        if ($request->filled('badge') && $request->badge !== 'All') {
+            DonorBadge::applyFilterToDonorsQuery($query, $request->badge);
+        }
 
         return $query;
     }
@@ -3223,6 +3336,7 @@ class AdminController extends Controller
         $prospectMedia = ProspectMedia::orderBy('name')->get();
 
         $officeUsers = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get();
+        $donorBadges = DonorBadge::activeOrdered();
 
         return view('admin.donors_list', [
             'donors' => $donors,
@@ -3231,6 +3345,7 @@ class AdminController extends Controller
             'donorChannels' => $donorChannels,
             'prospectMedia' => $prospectMedia,
             'picUsers' => $officeUsers,
+            'donorBadges' => $donorBadges,
             'active' => 'donors_list',
         ]);
     }
@@ -3350,24 +3465,8 @@ class AdminController extends Controller
 
     public function exportDonors(Request $request)
     {
-        $query = User::where('role', 'user')
-            ->with(['office'])
-            ->withCount('donations')
-            ->withSum(['donations' => function($q) {
-                $q->where('payment_status', 'Success');
-            }], 'amount');
-
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('id', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%");
-            });
-        }
-
-        $donors = $query->latest()->get();
+        $donors = $this->buildDonorsQuery($request)->latest()->get();
+        $donorBadges = DonorBadge::activeOrdered();
 
         $filename = 'Data_Donatur_' . date('Y-m-d_H-i') . '.csv';
 
@@ -3379,7 +3478,7 @@ class AdminController extends Controller
             'Expires'             => '0',
         ];
 
-        $callback = function () use ($donors) {
+        $callback = function () use ($donors, $donorBadges) {
             $file = fopen('php://output', 'w');
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
@@ -3390,6 +3489,10 @@ class AdminController extends Controller
             ]);
 
             foreach ($donors as $index => $row) {
+                $sumAmount = (float) ($row->donations_sum_amount ?? 0);
+                $successCnt = (int) ($row->success_donations_count ?? $row->donations_count ?? 0);
+                $resolvedBadge = DonorBadge::resolveForStats($sumAmount, $successCnt, $donorBadges);
+
                 fputcsv($file, [
                     $index + 1,
                     'DNR-' . str_pad($row->id, 5, '0', STR_PAD_LEFT),
@@ -3402,8 +3505,8 @@ class AdminController extends Controller
                     'Profil Umum',
                     $row->rfm_alltime ?: 'Recent Donors',
                     $row->rfm_alltime ?: 'Recent Donors',
-                    'Reguler',
-                    'Active Donor',
+                    $successCnt > 0 ? 'AKTIF' : 'PASIF',
+                    $resolvedBadge ? $resolvedBadge->name : '-',
                     $row->donations_count ?? 0,
                     $row->donations_sum_amount ?? 0,
                     $row->created_at ? $row->created_at->format('Y-m-d H:i') : '',
@@ -5374,11 +5477,12 @@ class AdminController extends Controller
             $q->whereNull('gender')->orWhereNotIn('gender', ['L', 'P']);
         })->count();
 
-        $offices   = Office::orderBy('name')->get();
-        $segments  = ['Digital/Web', 'Retail WA', 'Cash', 'Sekolah', 'Perusahaan', 'Community'];
-        $profiles  = ['Baru', 'Lama', 'Pasif'];
-        $categories= ['PASIF', 'AKTIF', 'LOYAL'];
-        $badges    = ['SILVER', 'GOLD', 'PLATINUM'];
+        $offices    = Office::orderBy('name')->get();
+        $segments   = ['Digital/Web', 'Retail WA', 'Cash', 'Sekolah', 'Perusahaan', 'Community'];
+        $profiles   = ['Baru', 'Lama', 'Pasif'];
+        $categories = ['PASIF', 'AKTIF', 'LOYAL'];
+        $donorBadges = DonorBadge::activeOrdered();
+        $badges     = $donorBadges->pluck('name')->values()->all();
 
         $totalSegCount = $totalDonorsAll ?: 1;
 
@@ -5487,11 +5591,23 @@ class AdminController extends Controller
         }
 
         // Top 20 Donatur Base On Kontribusi Donasi (All Time Donation)
-        $topDonorsAllTimeRaw = User::where('role', 'user')
+        $topDonorsQuery = User::where('role', 'user')
+            ->withCount(['donations as success_donations_count' => function ($q) {
+                $q->where('payment_status', 'Success');
+            }])
             ->withSum(['donations as total_donated' => function($q) {
                 $q->where('payment_status', 'Success');
             }], 'amount')
-            ->with(['office', 'picProspect'])
+            ->with(['office', 'picProspect']);
+
+        if ($request->filled('office_id')) {
+            $topDonorsQuery->where('office_id', $request->office_id);
+        }
+        if ($request->filled('badge') && $request->badge !== 'All') {
+            DonorBadge::applyFilterToDonorsQuery($topDonorsQuery, $request->badge);
+        }
+
+        $topDonorsAllTimeRaw = $topDonorsQuery
             ->orderByDesc('total_donated')
             ->take(20)
             ->get();
@@ -5500,16 +5616,20 @@ class AdminController extends Controller
         $topDonorsAllTime = [];
         foreach ($topDonorsAllTimeRaw as $d) {
             $amt = (float)($d->total_donated ?? 0);
+            $cnt = (int)($d->success_donations_count ?? 0);
+            $resolvedBadge = DonorBadge::resolveForStats($amt, $cnt, $donorBadges);
             $topDonorsAllTime[] = [
-                'name'       => $d->name,
-                'id_donatur' => $d->donor_id ?: ('DNR-' . str_pad($d->id, 5, '0', STR_PAD_LEFT)),
-                'office'     => $d->office ? $d->office->name : 'Kantor Pusat',
-                'segment'    => $d->segment ?: 'Digital/Web',
-                'category'   => $amt > 10000000 ? 'LOYAL' : ($amt > 1000000 ? 'AKTIF' : 'PASIF'),
-                'badge'      => $amt > 50000000 ? 'PLATINUM' : ($amt > 10000000 ? 'GOLD' : 'SILVER'),
-                'pic'        => $d->picProspect ? $d->picProspect->name : 'Digital Marketing',
-                'amount'     => $amt,
-                'percent'    => number_format(($amt / $grandAllDonation) * 100, 2) . '%',
+                'name'          => $d->name,
+                'id_donatur'    => $d->donor_id ?: ('DNR-' . str_pad($d->id, 5, '0', STR_PAD_LEFT)),
+                'office'        => $d->office ? $d->office->name : 'Kantor Pusat',
+                'segment'       => $d->segment ?: 'Digital/Web',
+                'category'      => $amt > 10000000 ? 'LOYAL' : ($amt > 1000000 ? 'AKTIF' : 'PASIF'),
+                'badge'         => $resolvedBadge ? $resolvedBadge->name : '-',
+                'badge_icon'    => $resolvedBadge?->icon ?? 'fa-solid fa-medal',
+                'badge_classes' => $resolvedBadge?->pillClasses() ?? 'bg-slate-100 text-slate-700 border-slate-200',
+                'pic'           => $d->picProspect ? $d->picProspect->name : 'Digital Marketing',
+                'amount'        => $amt,
+                'percent'       => number_format(($amt / $grandAllDonation) * 100, 2) . '%',
             ];
         }
 
