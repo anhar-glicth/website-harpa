@@ -2065,50 +2065,73 @@ class AdminController extends Controller
 
     public function analytics()
     {
-        // 1. RFM KPI & Segmentation Statistics
-        $totalDonors = User::where('role', 'user')->count();
-        $maleDonors = User::where('role', 'user')->where('gender', 'L')->count();
-        $femaleDonors = User::where('role', 'user')->where('gender', 'P')->count();
-        $unknownDonors = User::where('role', 'user')->whereNotIn('gender', ['L', 'P'])->count();
+        @set_time_limit(120);
+
+        // 1. RFM KPI & Segmentation Statistics (single aggregate pass over users)
+        $userAgg = DB::table('users')
+            ->where('role', 'user')
+            ->selectRaw("
+                COUNT(*) as total_donors,
+                SUM(CASE WHEN gender = 'L' THEN 1 ELSE 0 END) as male_donors,
+                SUM(CASE WHEN gender = 'P' THEN 1 ELSE 0 END) as female_donors
+            ")
+            ->first();
+
+        $totalDonors   = (int) ($userAgg->total_donors ?? 0);
+        $maleDonors    = (int) ($userAgg->male_donors ?? 0);
+        $femaleDonors  = (int) ($userAgg->female_donors ?? 0);
+        $unknownDonors = max(0, $totalDonors - $maleDonors - $femaleDonors);
 
         // RFM All Time Segmentation Chart Data
-        $rfmSegmentCounts = User::where('role', 'user')
-            ->select('rfm_alltime', \DB::raw('count(*) as count'))
+        $rfmSegmentCounts = DB::table('users')
+            ->where('role', 'user')
+            ->select('rfm_alltime', DB::raw('count(*) as count'))
             ->whereNotNull('rfm_alltime')
             ->groupBy('rfm_alltime')
             ->get();
 
-        // Top 20 Donors based on transaction amount in Laravel
-        $top20Donors = User::where('role', 'user')
-            ->withSum(['donations' => function($q) {
-                $q->where('payment_status', 'Success');
-            }], 'amount')
-            ->withCount(['donations' => function($q) {
-                $q->where('payment_status', 'Success');
-            }])
+        // Top 20 Donors via single GROUP BY on donations (avoids O(users * donations) correlated subquery timeout)
+        $topAgg = DB::table('donations')
+            ->join('users', 'donations.user_id', '=', 'users.id')
+            ->where('users.role', 'user')
+            ->where('donations.payment_status', 'Success')
+            ->whereNotNull('donations.user_id')
+            ->groupBy('donations.user_id')
+            ->selectRaw('donations.user_id, SUM(donations.amount) as donations_sum_amount, COUNT(*) as donations_count')
             ->orderByDesc('donations_sum_amount')
-            ->take(20)
+            ->limit(20)
             ->get();
 
+        $topUsersById = $topAgg->isNotEmpty()
+            ? User::whereIn('id', $topAgg->pluck('user_id')->all())->get()->keyBy('id')
+            : collect();
+
+        $top20Donors = $topAgg->map(function ($row) use ($topUsersById) {
+            $u = $topUsersById->get($row->user_id);
+            if ($u) {
+                $u->donations_sum_amount = (float) $row->donations_sum_amount;
+                $u->donations_count = (int) $row->donations_count;
+            }
+            return $u;
+        })->filter()->values();
+
         // Calculate global totals for donor contribution percentages
-        $totalGlobalDonations = Donation::where('payment_status', 'Success')->sum('amount');
+        $totalGlobalDonations = (float) Donation::where('payment_status', 'Success')->sum('amount');
 
         // 2. CRM Prospects Statistics
         $totalProspects = Prospect::count();
-        
-        // Count prospects converted (has at least one 'Tertarik' response)
-        $convertedProspects = Prospect::whereHas('responses', function($q) {
-            $q->where('status', 'Tertarik');
-        })->count();
-
-        // Count prospects follow-up (has latest response status as 'Follow Up')
-        $followUpProspects = Prospect::whereHas('responses', function($q) {
-            $q->where('status', 'Follow Up');
-        })->count();
+        $convertedProspects = DB::table('prospect_responses')
+            ->where('status', 'Tertarik')
+            ->distinct()
+            ->count('prospect_id');
+        $followUpProspects = DB::table('prospect_responses')
+            ->where('status', 'Follow Up')
+            ->distinct()
+            ->count('prospect_id');
 
         // Total potential fund fallback
-        $totalPotentialFunds = 125000000; // standard potential funds aggregate fallback
-        
+        $totalPotentialFunds = 125000000;
+
         // Retrieve prospects log list
         $recentProspectResponses = ProspectResponse::with('prospect')
             ->latest()
@@ -2119,7 +2142,7 @@ class AdminController extends Controller
         $top20Prospects = Prospect::with('responses')->latest()->take(20)->get();
 
         // 3. Distributions and Campaigns Analytics
-        $totalDistributions = Distribution::sum('amount');
+        $totalDistributions = (float) Distribution::sum('amount');
         $distributionCount = Distribution::count();
         $recentDistributions = Distribution::with('campaign')->latest()->take(10)->get();
 

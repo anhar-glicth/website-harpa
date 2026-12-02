@@ -228,8 +228,8 @@
                                 <div class="bg-slate-50/50 border border-slate-100 p-4 rounded-2xl space-y-2 hover:border-primary-100 transition duration-300">
                                     <div class="flex justify-between items-start gap-4">
                                         <div>
-                                            <h3 class="text-xs font-black uppercase text-slate-800 tracking-wide">{{ $res->prospect->name }}</h3>
-                                            <span class="text-xs text-slate-600 font-bold uppercase tracking-wider block mt-0.5">{{ $res->created_at->diffForHumans() }}</span>
+                                            <h3 class="text-xs font-black uppercase text-slate-800 tracking-wide">{{ $res->prospect?->name ?? 'Prospek Umum' }}</h3>
+                                            <span class="text-xs text-slate-600 font-bold uppercase tracking-wider block mt-0.5">{{ $res->created_at ? $res->created_at->diffForHumans() : '-' }}</span>
                                         </div>
                                         <span class="px-2 py-0.5 rounded text-xs font-black uppercase tracking-wider 
                                             @if($res->status === 'Tertarik') bg-emerald-50 text-emerald-800
@@ -331,8 +331,8 @@
                                                 <span class="text-xs font-bold text-slate-600 block tracking-wider uppercase">Asnaf: {{ $dist->asnaf ?: '-' }}</span>
                                             </div>
                                         </td>
-                                        <td class="py-4 pr-4 max-w-[200px] truncate">{{ $dist->campaign->title }}</td>
-                                        <td class="py-4">{{ \Carbon\Carbon::parse($dist->distribution_date)->format('d M Y') }}</td>
+                                        <td class="py-4 pr-4 max-w-[200px] truncate">{{ $dist->campaign?->title ?? 'Program Umum' }}</td>
+                                        <td class="py-4">{{ $dist->distribution_date ? \Carbon\Carbon::parse($dist->distribution_date)->format('d M Y') : '-' }}</td>
                                         <td class="py-4">{{ $dist->city ?: '-' }}, {{ $dist->province ?: '-' }}</td>
                                         <td class="py-4 text-right font-black text-slate-900">Rp {{ number_format($dist->amount, 0, ',', '.') }}</td>
                                         <td class="py-4 text-right whitespace-nowrap">
@@ -365,8 +365,8 @@
         const rfmLabels = [];
         const rfmData = [];
         @foreach($rfmSegmentCounts as $seg)
-            rfmLabels.push('{{ $seg->rfm_alltime }}');
-            rfmData.push({{ $seg->count }});
+            rfmLabels.push({{ \Illuminate\Support\Js::from((string) $seg->rfm_alltime) }});
+            rfmData.push({{ (int) $seg->count }});
         @endforeach
 
         if(rfmLabels.length > 0) {
