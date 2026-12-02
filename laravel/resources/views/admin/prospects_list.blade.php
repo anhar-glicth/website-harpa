@@ -15,6 +15,18 @@
         name: '',
         phone: '',
         email: '',
+        office_id: '',
+        pic_id: '',
+        fundraiser_id: '',
+        media_id: '',
+        method_id: '',
+        type_id: '',
+        response_id: '',
+        program_group_id: '',
+        campaign_id: '',
+        segment: '',
+        potential_amount: '',
+        prospect_date: '',
         notes: ''
     },
     openEdit(item) {
@@ -23,6 +35,18 @@
             name: item.name ?? '',
             phone: item.phone ?? '',
             email: item.email ?? '',
+            office_id: item.office_id ?? '',
+            pic_id: item.pic_id ?? '',
+            fundraiser_id: item.fundraiser_id ?? '',
+            media_id: item.media_id ?? '',
+            method_id: item.method_id ?? '',
+            type_id: item.type_id ?? '',
+            response_id: item.response_id ?? '',
+            program_group_id: item.program_group_id ?? '',
+            campaign_id: item.campaign_id ?? '',
+            segment: item.segment ?? '',
+            potential_amount: item.potential_amount ?? 0,
+            prospect_date: item.prospect_date ? String(item.prospect_date).slice(0, 10) : '',
             notes: item.notes ?? ''
         };
         this.showEditModal = true;
@@ -62,6 +86,12 @@
                 <div role="status" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-center gap-3">
                     <i class="fa-solid fa-circle-check text-emerald-700"></i>
                     {{ session('success') }}
+                </div>
+            @endif
+            @if(session('error'))
+                <div role="alert" class="bg-rose-50 border border-rose-200 text-rose-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-center gap-3">
+                    <i class="fa-solid fa-circle-exclamation text-rose-700"></i>
+                    {{ session('error') }}
                 </div>
             @endif
             @if($errors->any())
@@ -108,7 +138,9 @@
 
                         <label for="pl_target" class="text-xs font-bold text-slate-700">Target Prospek :</label>
                         <select id="pl_target" name="target_prospect" class="min-h-[44px] border border-slate-300 rounded-xl px-3 py-1.5 text-xs">
-                            <option value="All">All</option>
+                            <option value="All" {{ request('target_prospect', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                            <option value="Calon Donatur" {{ request('target_prospect') === 'Calon Donatur' ? 'selected' : '' }}>Calon Donatur</option>
+                            <option value="Donatur Resmi" {{ request('target_prospect') === 'Donatur Resmi' ? 'selected' : '' }}>Donatur Resmi</option>
                         </select>
 
                         <button type="submit" class="min-h-[44px] bg-white hover:border-[#063f5c] text-slate-800 hover:text-[#063f5c] border border-slate-300 font-bold px-4 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors">
@@ -131,6 +163,9 @@
                                 <span class="w-28 text-xs font-semibold">Fundraiser</span> :
                                 <select aria-label="Filter fundraiser" name="fundraiser" class="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
                                     <option value="">Pilih Fundraiser</option>
+                                    @foreach($fundraisers as $fr)
+                                        <option value="{{ $fr->id }}" {{ request('fundraiser') == $fr->id ? 'selected' : '' }}>{{ $fr->name }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="flex items-center gap-2">
@@ -138,7 +173,7 @@
                                 <select aria-label="Filter media prospek" name="media_id" class="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
                                     <option value="">Pilih Media</option>
                                     @foreach($prospectMedia as $pm)
-                                        <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                                        <option value="{{ $pm->id }}" {{ request('media_id') == $pm->id ? 'selected' : '' }}>{{ $pm->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -147,7 +182,7 @@
                                 <select aria-label="Filter metode prospek" name="method_id" class="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
                                     <option value="">Pilih Metode</option>
                                     @foreach($prospectMethods as $pmt)
-                                        <option value="{{ $pmt->id }}">{{ $pmt->name }}</option>
+                                        <option value="{{ $pmt->id }}" {{ request('method_id') == $pmt->id ? 'selected' : '' }}>{{ $pmt->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -160,7 +195,7 @@
                                 <select aria-label="Filter jenis prospek" name="type_id" class="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
                                     <option value="">Pilih Jenis</option>
                                     @foreach($prospectTypes as $pt)
-                                        <option value="{{ $pt->id }}">{{ $pt->name }}</option>
+                                        <option value="{{ $pt->id }}" {{ request('type_id') == $pt->id ? 'selected' : '' }}>{{ $pt->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -169,7 +204,7 @@
                                 <select aria-label="Filter rumpun program" name="program_group_id" class="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
                                     <option value="">Pilih Rumpun Program</option>
                                     @foreach($programGroups as $pg)
-                                        <option value="{{ $pg->id }}">{{ $pg->name }}</option>
+                                        <option value="{{ $pg->id }}" {{ request('program_group_id') == $pg->id ? 'selected' : '' }}>{{ $pg->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -178,7 +213,7 @@
                                 <select aria-label="Filter campaign" name="program_id" class="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
                                     <option value="">Pilih Campaign</option>
                                     @foreach($programs as $prg)
-                                        <option value="{{ $prg->id }}">{{ $prg->title }}</option>
+                                        <option value="{{ $prg->id }}" {{ request('program_id') == $prg->id ? 'selected' : '' }}>{{ $prg->title }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -279,35 +314,45 @@
                         </thead>
                         <tbody class="text-xs font-semibold text-slate-700 divide-y divide-slate-100">
                             @forelse($prospects as $index => $psp)
-                                <tr @click="selectedItem = {{ json_encode($psp) }}; selectedId = {{ $psp->id }}; selectedName = '{{ addslashes($psp->name) }}'" 
+                                @php
+                                    $lastResp = $psp->latestResponse ?: ($psp->responses ? $psp->responses->last() : null);
+                                    $donorCode = $psp->convertedUser
+                                        ? ($psp->convertedUser->donor_id ?: ('DNR-' . str_pad($psp->convertedUser->id, 5, '0', STR_PAD_LEFT)))
+                                        : '-';
+                                    $tglProspek = $psp->prospect_date
+                                        ? $psp->prospect_date->format('Y-m-d')
+                                        : ($psp->created_at ? $psp->created_at->format('Y-m-d') : '-');
+                                    $responLabel = $psp->masterResponse?->name ?: ($lastResp ? $lastResp->status : 'Belum Diprospek');
+                                    $ketLabel = $psp->notes ?: ($lastResp && $lastResp->response ? $lastResp->response : '-');
+                                @endphp
+                                <tr @click="selectedItem = {{ \Illuminate\Support\Js::from($psp) }}; selectedId = {{ $psp->id }}; selectedName = {{ \Illuminate\Support\Js::from($psp->name) }}" 
                                     :class="selectedId === {{ $psp->id }} ? 'bg-primary-50/80 border-l-4 border-[#063f5c]' : 'hover:bg-slate-50/80'"
                                     class="cursor-pointer transition-colors">
                                     <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $prospects->firstItem() + $index }}</td>
                                     <td class="py-3.5 px-4 font-mono font-bold text-primary-700">{{ $psp->id }}</td>
-                                    <td class="py-3.5 px-4 font-mono text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $psp->created_at ? $psp->created_at->format('Y-m-d') : '-' }}</td>
+                                    <td class="py-3.5 px-4 font-mono text-slate-600">{{ $donorCode }}</td>
+                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $tglProspek }}</td>
                                     <td class="py-3.5 px-4 font-bold text-slate-900">{{ $psp->name ?: '-' }}</td>
                                     <td class="py-3.5 px-4 font-mono text-slate-600">{{ $psp->phone ?: '-' }}</td>
                                     <td class="py-3.5 px-4 text-slate-600">{{ $psp->email ?: '-' }}</td>
-                                    <td class="py-3.5 px-4 text-slate-800">-</td>
-                                    <td class="py-3.5 px-4 text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 font-bold text-emerald-700">WhatsApp</td>
-                                    <td class="py-3.5 px-4 text-slate-700">-</td>
-                                    <td class="py-3.5 px-4 font-bold text-sky-700">-</td>
-                                    <td class="py-3.5 px-4 text-slate-800">-</td>
-                                    <td class="py-3.5 px-4 text-slate-900 font-medium">-</td>
+                                    <td class="py-3.5 px-4 text-slate-800">{{ $psp->office?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600">{{ $psp->segment ?: '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600">{{ $psp->fundraiser?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 font-bold text-emerald-700">{{ $psp->media?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-700">{{ $psp->method?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 font-bold text-sky-700">{{ $psp->type?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-800">{{ $psp->programGroup?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-900 font-medium">{{ $psp->campaign?->title ?? '-' }}</td>
                                     <td class="py-3.5 px-4 whitespace-nowrap">
-                                        @php
-                                            $lastResp = $psp->responses->last();
-                                        @endphp
-                                        <span class="inline-block whitespace-nowrap {{ $lastResp ? 'text-emerald-700' : 'text-slate-600' }} text-xs font-bold">
-                                            {{ $lastResp ? $lastResp->status : 'Belum Diprospek' }}
+                                        <span class="inline-block whitespace-nowrap {{ ($psp->masterResponse || $lastResp) ? 'text-emerald-700' : 'text-slate-600' }} text-xs font-bold">
+                                            {{ $responLabel }}
                                         </span>
                                     </td>
-                                    <td class="py-3.5 px-4 text-slate-600 italic max-w-xs truncate">{{ $lastResp ? $lastResp->response : '-' }}</td>
-                                    <td class="py-3.5 px-4 text-right font-black text-emerald-700">-</td>
-                                    <td class="py-3.5 px-4 font-bold text-slate-900">-</td>
+                                    <td class="py-3.5 px-4 text-slate-600 italic max-w-xs truncate">{{ $ketLabel }}</td>
+                                    <td class="py-3.5 px-4 text-right font-black text-emerald-700 font-mono">
+                                        {{ ($psp->potential_amount ?? 0) > 0 ? 'Rp ' . number_format($psp->potential_amount, 0, ',', '.') : '-' }}
+                                    </td>
+                                    <td class="py-3.5 px-4 font-bold text-slate-900">{{ $psp->pic?->name ?? '-' }}</td>
                                 </tr>
                             @empty
                                 <tr>
@@ -331,7 +376,7 @@
     {{-- Modal Add Prospek --}}
     <div x-show="showAddModal" x-cloak @keydown.escape.window="showAddModal = false" role="dialog" aria-modal="true" aria-labelledby="add-prospect-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-slate-900/60" @click="showAddModal = false"></div>
-        <div class="relative z-10 bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div class="relative z-10 bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h2 id="add-prospect-title" class="text-base font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
                     <i class="fa-solid fa-circle-plus text-emerald-700"></i> Tambah Data Prospek Baru
@@ -340,9 +385,15 @@
             </div>
             <form action="{{ route('admin.prospects.store') }}" method="POST" class="space-y-4 text-xs font-semibold text-slate-700">
                 @csrf
-                <div class="space-y-1">
-                    <label for="add_psp_name">Nama Lengkap <span class="text-rose-700">*</span></label>
-                    <input id="add_psp_name" type="text" name="name" required placeholder="Contoh: Nama Calon Donatur" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_psp_name">Nama Lengkap <span class="text-rose-700">*</span></label>
+                        <input id="add_psp_name" type="text" name="name" required placeholder="Contoh: Nama Calon Donatur" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_date">Tgl Prospek</label>
+                        <input id="add_psp_date" type="date" name="prospect_date" value="{{ date('Y-m-d') }}" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
@@ -352,6 +403,102 @@
                     <div class="space-y-1">
                         <label for="add_psp_email">Email Prospek</label>
                         <input id="add_psp_email" type="email" name="email" placeholder="Contoh: calon@email.com" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_psp_pic">PIC Prospek</label>
+                        <select id="add_psp_pic" name="pic_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            @foreach($picUsers as $pic)
+                                <option value="{{ $pic->id }}" {{ Auth::id() === $pic->id ? 'selected' : '' }}>{{ $pic->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_office">Kantor Layanan</label>
+                        <select id="add_psp_office" name="office_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Kantor</option>
+                            @foreach($offices as $ofc)
+                                <option value="{{ $ofc->id }}">{{ $ofc->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_fundraiser">Fundraiser</label>
+                        <select id="add_psp_fundraiser" name="fundraiser_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Fundraiser</option>
+                            @foreach($fundraisers as $fr)
+                                <option value="{{ $fr->id }}">{{ $fr->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_psp_media">Media Prospek</label>
+                        <select id="add_psp_media" name="media_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Media</option>
+                            @foreach($prospectMedia as $pm)
+                                <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_method">Metode Prospek</label>
+                        <select id="add_psp_method" name="method_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Metode</option>
+                            @foreach($prospectMethods as $pmt)
+                                <option value="{{ $pmt->id }}">{{ $pmt->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_type">Jenis Prospek</label>
+                        <select id="add_psp_type" name="type_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Jenis</option>
+                            @foreach($prospectTypes as $pt)
+                                <option value="{{ $pt->id }}">{{ $pt->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_psp_group">Rumpun Program</label>
+                        <select id="add_psp_group" name="program_group_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Rumpun</option>
+                            @foreach($programGroups as $pg)
+                                <option value="{{ $pg->id }}">{{ $pg->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_campaign">Campaign Tujuan</label>
+                        <select id="add_psp_campaign" name="campaign_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Campaign</option>
+                            @foreach($programs as $prg)
+                                <option value="{{ $prg->id }}">{{ $prg->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_response">Respon Terakhir</label>
+                        <select id="add_psp_response" name="response_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Respon</option>
+                            @foreach($prospectResponses as $pr)
+                                <option value="{{ $pr->id }}">{{ $pr->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_psp_segment">Segmen</label>
+                        <input id="add_psp_segment" type="text" name="segment" placeholder="Contoh: Digital/Web" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_psp_potential">Potensi Donasi (Rp)</label>
+                        <input id="add_psp_potential" type="number" name="potential_amount" min="0" value="0" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
                 </div>
                 <div class="space-y-1">
@@ -369,7 +516,7 @@
     {{-- Modal Edit Prospek --}}
     <div x-show="showEditModal" x-cloak @keydown.escape.window="showEditModal = false" role="dialog" aria-modal="true" aria-labelledby="edit-prospect-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-slate-900/60" @click="showEditModal = false"></div>
-        <div class="relative z-10 bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div class="relative z-10 bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h2 id="edit-prospect-title" class="text-base font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
                     <i class="fa-solid fa-pen-to-square text-primary-600"></i> Edit Data Prospek
@@ -379,9 +526,15 @@
             <form :action="'{{ url('admin/prospects') }}/' + editData.id + '/update'" method="POST" class="space-y-4 text-xs font-semibold text-slate-700">
                 @csrf
                 @method('PUT')
-                <div class="space-y-1">
-                    <label for="edit_psp_name">Nama Lengkap <span class="text-rose-700">*</span></label>
-                    <input id="edit_psp_name" type="text" name="name" x-model="editData.name" required class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_psp_name">Nama Lengkap <span class="text-rose-700">*</span></label>
+                        <input id="edit_psp_name" type="text" name="name" x-model="editData.name" required class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_date">Tgl Prospek</label>
+                        <input id="edit_psp_date" type="date" name="prospect_date" x-model="editData.prospect_date" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
@@ -391,6 +544,103 @@
                     <div class="space-y-1">
                         <label for="edit_psp_email">Email Prospek</label>
                         <input id="edit_psp_email" type="email" name="email" x-model="editData.email" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_psp_pic">PIC Prospek</label>
+                        <select id="edit_psp_pic" name="pic_id" x-model="editData.pic_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih PIC</option>
+                            @foreach($picUsers as $pic)
+                                <option value="{{ $pic->id }}">{{ $pic->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_office">Kantor Layanan</label>
+                        <select id="edit_psp_office" name="office_id" x-model="editData.office_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Kantor</option>
+                            @foreach($offices as $ofc)
+                                <option value="{{ $ofc->id }}">{{ $ofc->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_fundraiser">Fundraiser</label>
+                        <select id="edit_psp_fundraiser" name="fundraiser_id" x-model="editData.fundraiser_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Fundraiser</option>
+                            @foreach($fundraisers as $fr)
+                                <option value="{{ $fr->id }}">{{ $fr->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_psp_media">Media Prospek</label>
+                        <select id="edit_psp_media" name="media_id" x-model="editData.media_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Media</option>
+                            @foreach($prospectMedia as $pm)
+                                <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_method">Metode Prospek</label>
+                        <select id="edit_psp_method" name="method_id" x-model="editData.method_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Metode</option>
+                            @foreach($prospectMethods as $pmt)
+                                <option value="{{ $pmt->id }}">{{ $pmt->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_type">Jenis Prospek</label>
+                        <select id="edit_psp_type" name="type_id" x-model="editData.type_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Jenis</option>
+                            @foreach($prospectTypes as $pt)
+                                <option value="{{ $pt->id }}">{{ $pt->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_psp_group">Rumpun Program</label>
+                        <select id="edit_psp_group" name="program_group_id" x-model="editData.program_group_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Rumpun</option>
+                            @foreach($programGroups as $pg)
+                                <option value="{{ $pg->id }}">{{ $pg->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_campaign">Campaign Tujuan</label>
+                        <select id="edit_psp_campaign" name="campaign_id" x-model="editData.campaign_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Campaign</option>
+                            @foreach($programs as $prg)
+                                <option value="{{ $prg->id }}">{{ $prg->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_response">Respon Terakhir</label>
+                        <select id="edit_psp_response" name="response_id" x-model="editData.response_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Respon</option>
+                            @foreach($prospectResponses as $pr)
+                                <option value="{{ $pr->id }}">{{ $pr->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_psp_segment">Segmen</label>
+                        <input id="edit_psp_segment" type="text" name="segment" x-model="editData.segment" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_psp_potential">Potensi Donasi (Rp)</label>
+                        <input id="edit_psp_potential" type="number" name="potential_amount" min="0" x-model="editData.potential_amount" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
                 </div>
                 <div class="space-y-1">

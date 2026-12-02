@@ -41,9 +41,9 @@
                         <div class="flex items-center gap-2">
                             <label for="psp_dash_target">Target :</label>
                             <select id="psp_dash_target" name="target" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[120px]">
-                                <option value="All">All</option>
-                                <option value="Calon Donatur">Calon Donatur</option>
-                                <option value="Donatur Resmi">Donatur Resmi</option>
+                                <option value="All" {{ request('target', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                                <option value="Calon Donatur" {{ request('target') === 'Calon Donatur' ? 'selected' : '' }}>Calon Donatur</option>
+                                <option value="Donatur Resmi" {{ request('target') === 'Donatur Resmi' ? 'selected' : '' }}>Donatur Resmi</option>
                             </select>
                         </div>
                         <div class="flex items-center gap-2">
@@ -51,7 +51,7 @@
                             <select id="psp_dash_media" name="media_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[140px]">
                                 <option value="">Semua Media</option>
                                 @foreach($prospectMedia as $pm)
-                                    <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                                    <option value="{{ $pm->id }}" {{ request('media_id') == $pm->id ? 'selected' : '' }}>{{ $pm->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -60,7 +60,7 @@
                             <select id="psp_dash_response" name="response_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[140px]">
                                 <option value="">Semua Respon</option>
                                 @foreach($prospectResponses as $pr)
-                                    <option value="{{ $pr->id }}">{{ $pr->name }}</option>
+                                    <option value="{{ $pr->id }}" {{ request('response_id') == $pr->id ? 'selected' : '' }}>{{ $pr->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -74,8 +74,8 @@
                         <div class="flex items-center gap-2">
                             <label for="psp_dash_potensi">Potensi Dana :</label>
                             <select id="psp_dash_potensi" name="potensi_dana" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[100px]">
-                                <option value="All">All</option>
-                                <option value=">0">Ada Potensi</option>
+                                <option value="All" {{ request('potensi_dana', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                                <option value=">0" {{ request('potensi_dana') === '>0' ? 'selected' : '' }}>Ada Potensi</option>
                             </select>
                         </div>
                         <div class="flex items-center gap-2">
@@ -83,7 +83,7 @@
                             <select id="psp_dash_method" name="method_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[140px]">
                                 <option value="">Semua Metode</option>
                                 @foreach($prospectMethods as $pmt)
-                                    <option value="{{ $pmt->id }}">{{ $pmt->name }}</option>
+                                    <option value="{{ $pmt->id }}" {{ request('method_id') == $pmt->id ? 'selected' : '' }}>{{ $pmt->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -92,7 +92,7 @@
                             <select id="psp_dash_type" name="type_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[120px]">
                                 <option value="">Semua Jenis</option>
                                 @foreach($prospectTypes as $pt)
-                                    <option value="{{ $pt->id }}">{{ $pt->name }}</option>
+                                    <option value="{{ $pt->id }}" {{ request('type_id') == $pt->id ? 'selected' : '' }}>{{ $pt->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -101,7 +101,7 @@
                             <select id="psp_dash_group" name="program_group_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[140px]">
                                 <option value="">Semua Rumpun</option>
                                 @foreach($programGroups as $pg)
-                                    <option value="{{ $pg->id }}">{{ $pg->name }}</option>
+                                    <option value="{{ $pg->id }}" {{ request('program_group_id') == $pg->id ? 'selected' : '' }}>{{ $pg->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -110,7 +110,7 @@
                             <select id="psp_dash_campaign" name="program_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[140px]">
                                 <option value="">Semua Campaign</option>
                                 @foreach($programs as $prg)
-                                    <option value="{{ $prg->id }}">{{ $prg->title }}</option>
+                                    <option value="{{ $prg->id }}" {{ request('program_id') == $prg->id ? 'selected' : '' }}>{{ $prg->title }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -132,7 +132,7 @@
                             <select id="psp_dash_office" name="office_id" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600 min-w-[180px]">
                                 <option value="">Pilih Kantor</option>
                                 @foreach($offices as $ofc)
-                                    <option value="{{ $ofc->id }}">{{ $ofc->name }}</option>
+                                    <option value="{{ $ofc->id }}" {{ request('office_id') == $ofc->id ? 'selected' : '' }}>{{ $ofc->name }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -252,7 +252,7 @@
                 <div class="lg:col-span-6 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                     <div class="bg-[#063f5c] text-white px-4 py-2.5 flex items-center justify-between">
                         <span class="font-black text-xs uppercase tracking-wider">Resume Prospek PIC Prospek</span>
-                        <button type="button" aria-label="Export Resume Prospek PIC" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></button>
+                        <a href="{{ route('admin.prospects.export', request()->query()) }}" aria-label="Export Resume Prospek PIC" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></a>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-xs font-medium text-slate-700 divide-y divide-slate-100">
@@ -282,7 +282,7 @@
                 <div class="lg:col-span-6 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                     <div class="bg-[#063f5c] text-white px-4 py-2.5 flex items-center justify-between">
                         <span class="font-black text-xs uppercase tracking-wider">Resume Prospek Per Kantor</span>
-                        <button type="button" aria-label="Export Resume Prospek Per Kantor" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></button>
+                        <a href="{{ route('admin.prospects.export', request()->query()) }}" aria-label="Export Resume Prospek Per Kantor" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></a>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-xs font-medium text-slate-700 divide-y divide-slate-100">
@@ -314,7 +314,7 @@
             <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                 <div class="bg-[#063f5c] text-white px-5 py-3 flex items-center justify-between">
                     <span class="font-black text-xs uppercase tracking-wider">Top 20 Prospek Donatur Base On Potensi Dana</span>
-                    <button type="button" aria-label="Export Top 20 Prospek" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></button>
+                    <a href="{{ route('admin.prospects.export', array_merge(request()->query(), ['target_prospect' => 'Donatur Resmi'])) }}" aria-label="Export Top 20 Prospek" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></a>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs font-medium text-slate-700 divide-y divide-slate-100 whitespace-nowrap">
@@ -358,7 +358,7 @@
             <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                 <div class="bg-[#063f5c] text-white px-5 py-3 flex items-center justify-between">
                     <span class="font-black text-xs uppercase tracking-wider">Top 20 Prospek Calon Donatur Base On Potensi Dana</span>
-                    <button type="button" aria-label="Export Top 20 Prospek Calon Donatur" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></button>
+                    <a href="{{ route('admin.prospects.export', array_merge(request()->query(), ['target_prospect' => 'Calon Donatur'])) }}" aria-label="Export Top 20 Prospek Calon Donatur" class="text-emerald-100 hover:text-white text-xs"><i class="fa-solid fa-file-excel"></i></a>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs font-medium text-slate-700 divide-y divide-slate-100 whitespace-nowrap">

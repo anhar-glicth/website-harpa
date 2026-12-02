@@ -2118,19 +2118,21 @@ class AdminController extends Controller
         // Calculate global totals for donor contribution percentages
         $totalGlobalDonations = (float) Donation::where('payment_status', 'Success')->sum('amount');
 
-        // 2. CRM Prospects Statistics
+        // 2. CRM Prospects Statistics (real DB values; guard columns for pre-migration safety)
+        $hasProspectCrmCols = \Illuminate\Support\Facades\Schema::hasColumn('prospects', 'potential_amount');
         $totalProspects = Prospect::count();
-        $convertedProspects = DB::table('prospect_responses')
-            ->where('status', 'Tertarik')
-            ->distinct()
-            ->count('prospect_id');
+        $convertedProspects = $hasProspectCrmCols
+            ? Prospect::where(function ($q) {
+                $q->whereNotNull('converted_user_id')
+                  ->orWhereHas('responses', fn($rq) => $rq->where('status', 'Tertarik'));
+            })->count()
+            : DB::table('prospect_responses')->where('status', 'Tertarik')->distinct()->count('prospect_id');
         $followUpProspects = DB::table('prospect_responses')
             ->where('status', 'Follow Up')
             ->distinct()
             ->count('prospect_id');
 
-        // Total potential fund fallback
-        $totalPotentialFunds = 125000000;
+        $totalPotentialFunds = $hasProspectCrmCols ? (float) Prospect::sum('potential_amount') : 0.0;
 
         // Retrieve prospects log list
         $recentProspectResponses = ProspectResponse::with('prospect')
@@ -4167,28 +4169,311 @@ class AdminController extends Controller
         return response()->stream($callback, 200, $headers);
     }
 
-    public function prospectsList(Request $request)
+    private function prospectsHasCrmColumns(): bool
     {
-        $query = Prospect::with(['responses']);
+        return \Illuminate\Support\Facades\Schema::hasColumn('prospects', 'potential_amount');
+    }
+
+    private function buildProspectsQuery(Request $request, bool $withRelations = true)
+    {
+        $hasCrm = $this->prospectsHasCrmColumns();
+        $relations = ['responses', 'latestResponse'];
+        if ($hasCrm) {
+            $relations = array_merge($relations, [
+                'office', 'pic', 'fundraiser', 'media', 'method',
+                'type', 'masterResponse', 'programGroup', 'campaign', 'convertedUser',
+            ]);
+        }
+
+        $query = $withRelations ? Prospect::with($relations) : Prospect::query();
 
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('phone', 'like', "%{$search}%");
+                if (is_numeric($search)) {
+                    $q->orWhere('id', (int) $search);
+                }
             });
         }
 
-        if ($request->filled('start_date')) {
-            $query->whereDate('created_at', '>=', $request->start_date);
+        $startDate = $request->input('start_date') ?: $request->input('start_prospect_date');
+        $endDate   = $request->input('end_date') ?: $request->input('end_prospect_date');
+        if (!empty($startDate)) {
+            $hasCrm
+                ? $query->whereRaw('COALESCE(prospect_date, DATE(created_at)) >= ?', [$startDate])
+                : $query->whereDate('created_at', '>=', $startDate);
         }
-        if ($request->filled('end_date')) {
-            $query->whereDate('created_at', '<=', $request->end_date);
+        if (!empty($endDate)) {
+            $hasCrm
+                ? $query->whereRaw('COALESCE(prospect_date, DATE(created_at)) <= ?', [$endDate])
+                : $query->whereDate('created_at', '<=', $endDate);
         }
 
+        if ($request->filled('start_last_prospect')) {
+            $query->whereHas('responses', fn($q) => $q->whereDate('created_at', '>=', $request->start_last_prospect));
+        }
+        if ($request->filled('end_last_prospect')) {
+            $query->whereHas('responses', fn($q) => $q->whereDate('created_at', '<=', $request->end_last_prospect));
+        }
+
+        if ($hasCrm) {
+            $targetFilter = $request->input('target_prospect') ?: $request->input('target');
+            if ($targetFilter === 'Donatur Resmi' || $request->input('is_donor') === 'Sudah') {
+                $query->whereNotNull('converted_user_id');
+            } elseif ($targetFilter === 'Calon Donatur' || $request->input('is_donor') === 'Belum') {
+                $query->whereNull('converted_user_id');
+            }
+
+            if ($request->filled('fundraiser')) {
+                $query->where('fundraiser_id', $request->fundraiser);
+            }
+            if ($mediaId = ($request->input('media_id') ?: $request->input('last_media'))) {
+                $query->where('media_id', $mediaId);
+            }
+            if ($request->filled('method_id')) {
+                $query->where('method_id', $request->method_id);
+            }
+            if ($request->filled('type_id')) {
+                $query->where('type_id', $request->type_id);
+            }
+            if ($request->filled('program_group_id')) {
+                $query->where('program_group_id', $request->program_group_id);
+            }
+            if ($request->filled('program_id')) {
+                $query->where('campaign_id', $request->program_id);
+            }
+            if ($respId = ($request->input('response_id') ?: $request->input('last_response'))) {
+                $query->where('response_id', $respId);
+            }
+            if ($request->filled('office_id')) {
+                $query->where('office_id', $request->office_id);
+            }
+            if ($request->filled('pic_prospect')) {
+                $picVal = $request->pic_prospect;
+                if (is_numeric($picVal)) {
+                    $query->where('pic_id', (int) $picVal);
+                } else {
+                    $query->whereHas('pic', fn($q) => $q->where('name', $picVal));
+                }
+            }
+            if ($request->input('potensi_dana') === '>0') {
+                $query->where('potential_amount', '>', 0);
+            }
+            if ($request->filled('min_potential')) {
+                $query->where('potential_amount', '>=', (float) $request->min_potential);
+            }
+            if ($request->filled('max_potential')) {
+                $query->where('potential_amount', '<=', (float) $request->max_potential);
+            }
+            if ($request->input('is_active') === 'Ya') {
+                $query->where('is_active', true);
+            } elseif ($request->input('is_active') === 'Tidak') {
+                $query->where('is_active', false);
+            }
+        }
+
+        if ($request->input('ever_prospected') === 'Ya') {
+            $query->where(function ($q) use ($hasCrm) {
+                $q->whereHas('responses');
+                if ($hasCrm) {
+                    $q->orWhereNotNull('response_id');
+                }
+            });
+        } elseif ($request->input('ever_prospected') === 'Tidak') {
+            $query->whereDoesntHave('responses');
+            if ($hasCrm) {
+                $query->whereNull('response_id');
+            }
+        }
+
+        if ($request->input('has_phone') === 'Ya') {
+            $query->whereNotNull('phone')->where('phone', '!=', '');
+        } elseif ($request->input('has_phone') === 'Tidak') {
+            $query->where(fn($q) => $q->whereNull('phone')->orWhere('phone', ''));
+        }
+
+        if ($request->input('has_email') === 'Ya') {
+            $query->whereNotNull('email')->where('email', '!=', '');
+        } elseif ($request->input('has_email') === 'Tidak') {
+            $query->where(fn($q) => $q->whereNull('email')->orWhere('email', ''));
+        }
+
+        return $query;
+    }
+
+    private function persistProspectFromRequest(Request $request, ?Prospect $prospect = null): Prospect
+    {
+        $request->validate([
+            'name'             => 'required|string|max:255',
+            'phone'            => 'nullable|string|max:50',
+            'email'            => 'nullable|email|max:255',
+            'office_id'        => 'nullable|integer|exists:offices,id',
+            'pic_id'           => 'nullable|integer|exists:users,id',
+            'fundraiser_id'    => 'nullable|integer|exists:fundraisers,id',
+            'media_id'         => 'nullable|integer|exists:prospect_media,id',
+            'method_id'        => 'nullable|integer|exists:prospect_methods,id',
+            'type_id'          => 'nullable|integer|exists:prospect_types,id',
+            'response_id'      => 'nullable|integer|exists:master_prospect_responses,id',
+            'program_group_id' => 'nullable|integer|exists:program_groups,id',
+            'campaign_id'      => 'nullable|integer|exists:campaigns,id',
+            'segment'          => 'nullable|string|max:100',
+            'potential_amount' => 'nullable|numeric|min:0',
+            'address'          => 'nullable|string|max:1000',
+            'notes'            => 'nullable|string|max:2000',
+            'prospect_date'    => 'nullable|date',
+            'is_active'        => 'nullable|boolean',
+        ]);
+
+        $data = [
+            'name'  => trim((string) $request->name),
+            'phone' => $request->filled('phone') ? trim((string) $request->phone) : ($prospect?->phone),
+            'email' => $request->filled('email') ? strtolower(trim((string) $request->email)) : ($prospect?->email),
+        ];
+
+        if ($this->prospectsHasCrmColumns()) {
+            $data = array_merge($data, [
+                'office_id'        => $request->input('office_id') ?: null,
+                'pic_id'           => $request->input('pic_id') ?: ($prospect?->pic_id ?? Auth::id()),
+                'fundraiser_id'    => $request->input('fundraiser_id') ?: null,
+                'media_id'         => $request->input('media_id') ?: null,
+                'method_id'        => $request->input('method_id') ?: null,
+                'type_id'          => $request->input('type_id') ?: null,
+                'response_id'      => $request->input('response_id') ?: null,
+                'program_group_id' => $request->input('program_group_id') ?: null,
+                'campaign_id'      => $request->input('campaign_id') ?: null,
+                'segment'          => $request->filled('segment') ? trim((string) $request->segment) : null,
+                'potential_amount' => (float) ($request->input('potential_amount') ?: 0),
+                'address'          => $request->filled('address') ? trim((string) $request->address) : null,
+                'notes'            => $request->filled('notes') ? trim((string) $request->notes) : null,
+                'prospect_date'    => $request->input('prospect_date') ?: ($prospect?->prospect_date ?? now()->toDateString()),
+                'is_active'        => $request->has('is_active') ? (bool) $request->boolean('is_active') : ($prospect?->is_active ?? true),
+            ]);
+        }
+
+        if ($prospect) {
+            $prospect->update($data);
+            return $prospect;
+        }
+
+        return Prospect::create($data);
+    }
+
+    private function importProspectsFromFile(Request $request, string $label): \Illuminate\Http\RedirectResponse
+    {
+        $request->validate([
+            'file' => 'required|file|max:51200',
+        ]);
+
+        $file = $request->file('file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        if (!in_array($ext, ['csv', 'txt', 'xlsx', 'xls'])) {
+            return redirect()->back()->with('error', 'Format file tidak didukung. Harap unggah file berformat .csv atau .xlsx / .xls.');
+        }
+
+        try {
+            $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
+            $parsed = $dataEngine->readFile($file->getRealPath(), $ext);
+
+            $headers = $parsed['headers'] ?? [];
+            $rows = $parsed['rows'] ?? [];
+            if (empty($rows)) {
+                return redirect()->back()->with('error', 'File yang diunggah kosong atau tidak memiliki data.');
+            }
+
+            $hMap = [];
+            foreach ($headers as $idx => $h) {
+                $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace(' ', '_', trim((string) $h))));
+                if ($key !== '' && !isset($hMap[$key])) {
+                    $hMap[$key] = $idx;
+                }
+            }
+
+            $nameCol    = $hMap['nama_lengkap'] ?? $hMap['nama_lengkap_mitra'] ?? $hMap['nama_lengkap__mitra'] ?? $hMap['nama'] ?? $hMap['name'] ?? null;
+            $phoneCol   = $hMap['no_hp'] ?? $hMap['no_hp_whatsapp'] ?? $hMap['no_hp__whatsapp'] ?? $hMap['telepon'] ?? $hMap['phone'] ?? $hMap['whatsapp'] ?? null;
+            $emailCol   = $hMap['email'] ?? $hMap['surel'] ?? null;
+            $addrCol    = $hMap['alamat'] ?? $hMap['address'] ?? null;
+            $notesCol   = $hMap['keterangan'] ?? $hMap['catatan'] ?? $hMap['notes'] ?? null;
+            $potCol     = $hMap['potensi_donasi'] ?? $hMap['potensi'] ?? $hMap['potential_amount'] ?? null;
+            $segmentCol = $hMap['segmen'] ?? $hMap['segment'] ?? null;
+
+            $hasCrm = $this->prospectsHasCrmColumns();
+            $today  = now()->toDateString();
+            $picId  = Auth::id();
+            $importedCount = 0;
+
+            DB::beginTransaction();
+            foreach ($rows as $row) {
+                if (empty($row) || count($row) < 2) {
+                    continue;
+                }
+
+                $rawName = $nameCol !== null
+                    ? ($row[$nameCol] ?? null)
+                    : (!empty($row[4]) && empty($row[1]) ? $row[4] : ($row[1] ?? ($row[2] ?? null)));
+                $name = trim((string) ($rawName ?? ''));
+                if ($name === '' || in_array(strtolower($name), ['nama lengkap', 'nama lengkap/mitra', 'no'], true)) {
+                    continue;
+                }
+
+                $rawPhone = $phoneCol !== null
+                    ? ($row[$phoneCol] ?? null)
+                    : ($row[2] ?? ($row[4] ?? ($row[5] ?? null)));
+                $phone = trim((string) ($rawPhone ?? ''));
+                $phone = ($phone !== '' && $phone !== '-') ? $phone : null;
+
+                $rawEmail = $emailCol !== null
+                    ? ($row[$emailCol] ?? null)
+                    : ($row[3] ?? ($row[5] ?? ($row[6] ?? null)));
+                $emailStr = trim((string) ($rawEmail ?? ''));
+                $email = ($emailStr !== '' && filter_var($emailStr, FILTER_VALIDATE_EMAIL)) ? strtolower($emailStr) : null;
+
+                $payload = [
+                    'name'  => $name,
+                    'phone' => $phone,
+                    'email' => $email,
+                ];
+
+                if ($hasCrm) {
+                    $payload['pic_id']        = $picId;
+                    $payload['prospect_date'] = $today;
+                    $payload['is_active']     = true;
+                    if ($addrCol !== null && !empty(trim((string) ($row[$addrCol] ?? '')))) {
+                        $payload['address'] = trim((string) $row[$addrCol]);
+                    }
+                    if ($notesCol !== null && !empty(trim((string) ($row[$notesCol] ?? '')))) {
+                        $payload['notes'] = trim((string) $row[$notesCol]);
+                    }
+                    if ($potCol !== null && isset($row[$potCol])) {
+                        $payload['potential_amount'] = (float) preg_replace('/[^0-9.]/', '', (string) $row[$potCol]);
+                    }
+                    if ($segmentCol !== null && !empty(trim((string) ($row[$segmentCol] ?? '')))) {
+                        $payload['segment'] = trim((string) $row[$segmentCol]);
+                    }
+                }
+
+                Prospect::create($payload);
+                $importedCount++;
+            }
+            DB::commit();
+
+            return redirect()->back()->with('success', "Berhasil mengimpor {$importedCount} {$label}.");
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            \Illuminate\Support\Facades\Log::error("Error importing {$label}: " . $e->getMessage());
+            return redirect()->back()->with('error', "Terjadi kesalahan saat memproses file {$label}: " . $e->getMessage());
+        }
+    }
+
+    public function prospectsList(Request $request)
+    {
+        $query            = $this->buildProspectsQuery($request, true);
+        $totalProspects   = (clone $query)->count();
         $prospects        = $query->latest()->paginate(10)->withQueryString();
-        $totalProspects   = Prospect::count();
         $prospectMedia    = ProspectMedia::orderBy('name')->get();
         $prospectMethods  = ProspectMethod::orderBy('name')->get();
         $prospectTypes    = ProspectType::orderBy('name')->get();
@@ -4196,10 +4481,12 @@ class AdminController extends Controller
         $programGroups    = ProgramGroup::orderBy('name')->get();
         $programs         = Campaign::where('status', 'approved')->orderBy('title')->get();
         $offices          = Office::orderBy('name')->get();
+        $fundraisers      = Fundraiser::orderBy('name')->get();
+        $picUsers         = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get();
 
         return view('admin.prospects_list', [
             'prospects'         => $prospects,
-            'totalProspects'     => $totalProspects,
+            'totalProspects'    => $totalProspects,
             'prospectMedia'     => $prospectMedia,
             'prospectMethods'   => $prospectMethods,
             'prospectTypes'     => $prospectTypes,
@@ -4207,43 +4494,22 @@ class AdminController extends Controller
             'programGroups'     => $programGroups,
             'programs'          => $programs,
             'offices'           => $offices,
+            'fundraisers'       => $fundraisers,
+            'picUsers'          => $picUsers,
             'active'            => 'prospects_list',
         ]);
     }
 
     public function storeProspect(Request $request)
     {
-        $request->validate([
-            'name'  => 'required|string|max:255',
-            'phone' => 'nullable|string|max:50',
-            'email' => 'nullable|email|max:255',
-        ]);
-
-        Prospect::create([
-            'name'  => $request->name,
-            'phone' => $request->phone ?: null,
-            'email' => $request->email ?: null,
-        ]);
-
+        $this->persistProspectFromRequest($request);
         return redirect()->back()->with('success', 'Data Prospek baru berhasil ditambahkan.');
     }
 
     public function updateProspect(Request $request, $id)
     {
         $prospect = Prospect::findOrFail($id);
-
-        $request->validate([
-            'name'  => 'required|string|max:255',
-            'phone' => 'nullable|string|max:50',
-            'email' => 'nullable|email|max:255',
-        ]);
-
-        $prospect->update([
-            'name'  => $request->name,
-            'phone' => $request->phone ?? $prospect->phone,
-            'email' => $request->email ?? $prospect->email,
-        ]);
-
+        $this->persistProspectFromRequest($request, $prospect);
         return redirect()->back()->with('success', 'Data Prospek berhasil diperbarui.');
     }
 
@@ -4257,17 +4523,7 @@ class AdminController extends Controller
 
     public function exportProspects(Request $request)
     {
-        $query = Prospect::query();
-
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%");
-            });
-        }
-
-        $prospects = $query->latest()->get();
+        $prospects = $this->buildProspectsQuery($request, true)->latest()->get();
         $filename  = 'Data_Prospek_' . date('Y-m-d_H-i') . '.csv';
 
         $headers = [
@@ -4283,33 +4539,44 @@ class AdminController extends Controller
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
             fputcsv($file, [
-                'No', 'ID Prospek', 'ID Donatur', 'Tgl Prospek', 'Nama Lengkap', 'No HP', 'Email', 
-                'Kantor Layanan', 'Segmen', 'Fundraiser', 'Media', 'Metode', 'Jenis', 
-                'Rumpun Program', 'Campaign', 'Respon', 'Keterangan', 'Potensi Donasi', 'PIC Prospek'
+                'No', 'ID Prospek', 'ID Donatur', 'Tgl Prospek', 'Nama Lengkap', 'No HP', 'Email',
+                'Kantor Layanan', 'Segmen', 'Fundraiser', 'Media', 'Metode', 'Jenis',
+                'Rumpun Program', 'Campaign', 'Respon', 'Keterangan', 'Potensi Donasi', 'PIC Prospek',
             ]);
 
             foreach ($prospects as $index => $row) {
-                $lastResp = $row->responses ? $row->responses->last() : null;
+                $lastResp = $row->latestResponse;
+                $donorCode = $row->convertedUser
+                    ? ($row->convertedUser->donor_id ?: ('DNR-' . str_pad($row->convertedUser->id, 5, '0', STR_PAD_LEFT)))
+                    : '-';
+                $tglProspek = $row->prospect_date
+                    ? $row->prospect_date->format('Y-m-d')
+                    : ($row->created_at ? $row->created_at->format('Y-m-d') : '-');
+                $responLabel = $row->masterResponse?->name
+                    ?: ($lastResp ? $lastResp->status : 'Belum Diprospek');
+                $ketLabel = $row->notes
+                    ?: ($lastResp && $lastResp->response ? $lastResp->response : '-');
+
                 fputcsv($file, [
                     $index + 1,
                     $row->id,
-                    '-',
-                    $row->created_at ? $row->created_at->format('Y-m-d') : '-',
+                    $donorCode,
+                    $tglProspek,
                     $row->name ?: '-',
                     $row->phone ?: '-',
                     $row->email ?: '-',
-                    'Kantor Pusat',
-                    'Digital/Web',
-                    'CRM Staff',
-                    'WhatsApp',
-                    'Direct',
-                    'Follow Up',
-                    'Umum',
-                    '-',
-                    $lastResp ? $lastResp->status : 'Belum Diprospek',
-                    $lastResp && $lastResp->response ? $lastResp->response : '-',
-                    '0',
-                    'CRM Staff',
+                    $row->office?->name ?? '-',
+                    $row->segment ?: '-',
+                    $row->fundraiser?->name ?? '-',
+                    $row->media?->name ?? '-',
+                    $row->method?->name ?? '-',
+                    $row->type?->name ?? '-',
+                    $row->programGroup?->name ?? '-',
+                    $row->campaign?->title ?? '-',
+                    $responLabel,
+                    $ketLabel,
+                    (string) ((float) ($row->potential_amount ?? 0)),
+                    $row->pic?->name ?? '-',
                 ]);
             }
 
@@ -4362,114 +4629,50 @@ class AdminController extends Controller
 
     public function importProspects(Request $request)
     {
-        $request->validate([
-            'file' => 'required|file|max:51200',
-        ]);
-
-        $file = $request->file('file');
-        $ext = strtolower($file->getClientOriginalExtension());
-        if (!in_array($ext, ['csv', 'txt', 'xlsx', 'xls'])) {
-            return redirect()->back()->with('error', 'Format file tidak didukung. Harap unggah file berformat .csv atau .xlsx / .xls.');
-        }
-
-        try {
-            $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
-            $parsed = $dataEngine->readFile($file->getRealPath(), $ext);
-
-            $rows = $parsed['rows'] ?? [];
-            if (empty($rows)) {
-                return redirect()->back()->with('error', 'File yang diunggah kosong atau tidak memiliki data.');
-            }
-
-            $importedCount = 0;
-
-            foreach ($rows as $row) {
-                if (empty($row) || count($row) < 2) continue;
-
-                $name  = !empty($row[4]) ? trim((string)$row[4]) : (!empty($row[1]) ? trim((string)$row[1]) : null);
-                $phone = !empty($row[5]) ? trim((string)$row[5]) : (!empty($row[2]) ? trim((string)$row[2]) : null);
-                $email = !empty($row[6]) ? trim((string)$row[6]) : (!empty($row[3]) ? trim((string)$row[3]) : null);
-
-                if (!$name || $name === 'Nama Lengkap' || $name === 'No') continue;
-
-                Prospect::create([
-                    'name'  => $name,
-                    'phone' => $phone,
-                    'email' => $email,
-                ]);
-
-                $importedCount++;
-            }
-
-            return redirect()->back()->with('success', "Berhasil mengimpor {$importedCount} data prospek.");
-        } catch (\Throwable $e) {
-            \Log::error('Error importing prospects: ' . $e->getMessage());
-            return redirect()->back()->with('error', 'Terjadi kesalahan saat memproses file prospek: ' . $e->getMessage());
-        }
+        return $this->importProspectsFromFile($request, 'data prospek');
     }
 
     public function potentialDonors(Request $request)
     {
-        $query = Prospect::with('responses');
-
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%");
-            });
-        }
-
-        $potentialDonors     = $query->latest()->paginate(10)->withQueryString();
+        $query               = $this->buildProspectsQuery($request, true);
         $totalPotentialCount = (clone $query)->count();
+        $potentialDonors     = $query->latest()->paginate(10)->withQueryString();
         $prospectMedia       = ProspectMedia::orderBy('name')->get();
+        $prospectMethods     = ProspectMethod::orderBy('name')->get();
+        $prospectTypes       = ProspectType::orderBy('name')->get();
         $prospectResponses   = MasterProspectResponse::orderBy('name')->get();
+        $programGroups       = ProgramGroup::orderBy('name')->get();
+        $programs            = Campaign::where('status', 'approved')->orderBy('title')->get();
         $offices             = Office::orderBy('name')->get();
+        $fundraisers         = Fundraiser::orderBy('name')->get();
+        $picUsers            = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get();
 
         return view('admin.potential_donors', [
             'potentialDonors'     => $potentialDonors,
             'totalPotentialCount' => $totalPotentialCount,
             'prospectMedia'       => $prospectMedia,
+            'prospectMethods'     => $prospectMethods,
+            'prospectTypes'       => $prospectTypes,
             'prospectResponses'   => $prospectResponses,
+            'programGroups'       => $programGroups,
+            'programs'            => $programs,
             'offices'             => $offices,
+            'fundraisers'         => $fundraisers,
+            'picUsers'            => $picUsers,
             'active'              => 'potential_donors',
         ]);
     }
 
     public function storePotentialDonor(Request $request)
     {
-        $request->validate([
-            'name'  => 'required|string|max:255',
-            'phone' => 'nullable|string|max:50',
-            'email' => 'nullable|email|max:255',
-        ]);
-
-        Prospect::create([
-            'name'  => $request->name,
-            'phone' => $request->phone ?: null,
-            'email' => $request->email ?: null,
-        ]);
-
+        $this->persistProspectFromRequest($request);
         return redirect()->back()->with('success', 'Calon Donatur baru berhasil ditambahkan.');
     }
 
     public function updatePotentialDonor(Request $request, $id)
     {
         $prospect = Prospect::findOrFail($id);
-
-        $request->validate([
-            'name'  => 'required|string|max:255',
-            'phone' => 'nullable|string|max:50',
-            'email' => 'nullable|email|max:255',
-        ]);
-
-        $prospect->update([
-            'name'  => $request->name,
-            'phone' => $request->phone ?? $prospect->phone,
-            'email' => $request->email ?? $prospect->email,
-        ]);
-
+        $this->persistProspectFromRequest($request, $prospect);
         return redirect()->back()->with('success', 'Data Calon Donatur berhasil diperbarui.');
     }
 
@@ -4484,35 +4687,70 @@ class AdminController extends Controller
     public function setAsDonor($id)
     {
         $prospect = Prospect::findOrFail($id);
+        $hasCrm = $this->prospectsHasCrmColumns();
 
-        // Convert prospect into official User donor
-        $email = $prospect->email ?: ('donor_' . time() . '_' . rand(100, 999) . '@donor.local');
-        User::create([
-            'name'       => $prospect->name,
-            'email'      => $email,
-            'password'   => \Illuminate\Support\Facades\Hash::make(\Illuminate\Support\Str::random(16)),
-            'role'       => 'user',
-            'phone'      => $prospect->phone,
-            'segment'    => 'Digital/Web',
-            'rfm_alltime'=> 'Recent Donors',
-        ]);
+        if ($hasCrm && $prospect->converted_user_id && User::where('id', $prospect->converted_user_id)->exists()) {
+            return redirect()->back()->with('success', "{$prospect->name} sudah terdaftar sebagai Donatur Resmi.");
+        }
 
-        return redirect()->back()->with('success', "Status calon donatur {$prospect->name} berhasil diubah menjadi Donatur Resmi.");
+        DB::beginTransaction();
+        try {
+            $existingUser = User::where('role', 'user')
+                ->where(function ($q) use ($prospect) {
+                    if (!empty($prospect->email)) {
+                        $q->where('email', strtolower(trim($prospect->email)));
+                    }
+                    if (!empty($prospect->phone)) {
+                        if (!empty($prospect->email)) {
+                            $q->orWhere('phone', trim($prospect->phone));
+                        } else {
+                            $q->where('phone', trim($prospect->phone));
+                        }
+                    }
+                })
+                ->first();
+
+            if (!$existingUser) {
+                $candidateEmail = !empty($prospect->email) ? strtolower(trim($prospect->email)) : null;
+                if (!$candidateEmail || User::where('email', $candidateEmail)->exists()) {
+                    $candidateEmail = 'donor_' . $prospect->id . '_' . time() . '_' . rand(100, 999) . '@donor.local';
+                }
+
+                $existingUser = User::create([
+                    'name'                   => $prospect->name,
+                    'email'                  => $candidateEmail,
+                    'password'               => \Illuminate\Support\Facades\Hash::make(\Illuminate\Support\Str::random(16)),
+                    'role'                   => 'user',
+                    'phone'                  => $prospect->phone ?: null,
+                    'address'                => $hasCrm ? $prospect->address : null,
+                    'office_id'              => $hasCrm ? $prospect->office_id : null,
+                    'pic_prospect_id'        => $hasCrm ? $prospect->pic_id : null,
+                    'last_prospect_media_id' => $hasCrm ? $prospect->media_id : null,
+                    'prospect_date'          => $hasCrm && $prospect->prospect_date ? $prospect->prospect_date : now()->toDateString(),
+                    'segment'                => ($hasCrm && $prospect->segment) ? $prospect->segment : 'Digital/Web',
+                    'rfm_alltime'            => 'Recent Donors',
+                ]);
+            }
+
+            if ($hasCrm) {
+                $prospect->update([
+                    'converted_user_id' => $existingUser->id,
+                    'converted_at'      => now(),
+                ]);
+            }
+
+            DB::commit();
+            return redirect()->back()->with('success', "Status calon donatur {$prospect->name} berhasil diubah menjadi Donatur Resmi.");
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            \Illuminate\Support\Facades\Log::error("Gagal set donatur prospek {$id}: " . $e->getMessage());
+            return redirect()->back()->with('error', 'Gagal mengonversi calon donatur: ' . $e->getMessage());
+        }
     }
 
     public function exportPotentialDonors(Request $request)
     {
-        $query = Prospect::query();
-
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%");
-            });
-        }
-
-        $prospects = $query->latest()->get();
+        $prospects = $this->buildProspectsQuery($request, true)->latest()->get();
         $filename  = 'Data_Calon_Donatur_' . date('Y-m-d_H-i') . '.csv';
 
         $headers = [
@@ -4528,14 +4766,18 @@ class AdminController extends Controller
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
             fputcsv($file, [
-                'No', 'ID Calon Donatur', 'Nama Lengkap/Mitra', 'Tgl Insert', 'No HP', 'Email', 
-                'Nama PIC', 'Alamat', 'Keterangan', 'Tgl Awal Prospek', 'PIC Prospek', 'Donatur', 
-                'Tgl Set Donatur', 'Tgl Prospek Terakhir', 'Media Prospek Terakhir', 'Respon Prospek Terakhir', 
-                'Potensi Prospek Terakhir', 'Metode Prospek Terakhir', 'Rumpun Program Prospek Terakhir', 
-                'Campaign Prospek Terakhir', 'Ket Prospek Terakhir'
+                'No', 'ID Calon Donatur', 'Nama Lengkap/Mitra', 'Tgl Insert', 'No HP', 'Email',
+                'Nama PIC', 'Alamat', 'Keterangan', 'Tgl Awal Prospek', 'PIC Prospek', 'Donatur',
+                'Tgl Set Donatur', 'Tgl Prospek Terakhir', 'Media Prospek Terakhir', 'Respon Prospek Terakhir',
+                'Potensi Prospek Terakhir', 'Metode Prospek Terakhir', 'Rumpun Program Prospek Terakhir',
+                'Campaign Prospek Terakhir', 'Ket Prospek Terakhir',
             ]);
 
             foreach ($prospects as $index => $row) {
+                $lastResp = $row->latestResponse;
+                $lastProspekDate = $lastResp && $lastResp->created_at
+                    ? $lastResp->created_at->format('Y-m-d H:i:s')
+                    : '-';
                 fputcsv($file, [
                     $index + 1,
                     $row->id,
@@ -4543,21 +4785,21 @@ class AdminController extends Controller
                     $row->created_at ? $row->created_at->format('Y-m-d H:i:s') : '',
                     $row->phone ?: '-',
                     $row->email ?: '-',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
-                    'n',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
-                    '-',
+                    $row->pic?->name ?? '-',
+                    $row->address ?: '-',
+                    $row->notes ?: '-',
+                    $row->prospect_date ? $row->prospect_date->format('Y-m-d') : ($row->created_at ? $row->created_at->format('Y-m-d') : '-'),
+                    $row->pic?->name ?? '-',
+                    $row->converted_user_id ? 'y' : 'n',
+                    $row->converted_at ? $row->converted_at->format('Y-m-d H:i:s') : '-',
+                    $lastProspekDate,
+                    $row->media?->name ?? '-',
+                    $row->masterResponse?->name ?: ($lastResp ? $lastResp->status : 'Belum Diprospek'),
+                    (string) ((float) ($row->potential_amount ?? 0)),
+                    $row->method?->name ?? '-',
+                    $row->programGroup?->name ?? '-',
+                    $row->campaign?->title ?? '-',
+                    $lastResp && $lastResp->response ? $lastResp->response : ($row->notes ?: '-'),
                 ]);
             }
 
@@ -4616,50 +4858,7 @@ class AdminController extends Controller
 
     public function importPotentialDonors(Request $request)
     {
-        $request->validate([
-            'file' => 'required|file|max:51200',
-        ]);
-
-        $file = $request->file('file');
-        $ext = strtolower($file->getClientOriginalExtension());
-        if (!in_array($ext, ['csv', 'txt', 'xlsx', 'xls'])) {
-            return redirect()->back()->with('error', 'Format file tidak didukung. Harap unggah file berformat .csv atau .xlsx / .xls.');
-        }
-
-        try {
-            $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
-            $parsed = $dataEngine->readFile($file->getRealPath(), $ext);
-
-            $rows = $parsed['rows'] ?? [];
-            if (empty($rows)) {
-                return redirect()->back()->with('error', 'File yang diunggah kosong atau tidak memiliki data.');
-            }
-
-            $importedCount = 0;
-
-            foreach ($rows as $row) {
-                if (empty($row) || count($row) < 2) continue;
-
-                $name  = !empty($row[2]) ? trim((string)$row[2]) : (!empty($row[1]) ? trim((string)$row[1]) : 'Calon Donatur');
-                $phone = !empty($row[4]) && $row[4] !== '-' ? trim((string)$row[4]) : (!empty($row[2]) && $row[2] !== '-' ? trim((string)$row[2]) : null);
-                $email = (!empty($row[5]) && filter_var(trim((string)$row[5]), FILTER_VALIDATE_EMAIL)) ? strtolower(trim((string)$row[5])) : (!empty($row[3]) && filter_var(trim((string)$row[3]), FILTER_VALIDATE_EMAIL) ? strtolower(trim((string)$row[3])) : null);
-
-                if ($name === 'Nama Lengkap/Mitra' || $name === 'Nama Lengkap' || $name === 'No') continue;
-
-                Prospect::create([
-                    'name'  => $name,
-                    'phone' => $phone,
-                    'email' => $email,
-                ]);
-
-                $importedCount++;
-            }
-
-            return redirect()->back()->with('success', "Berhasil mengimpor {$importedCount} data calon donatur.");
-        } catch (\Throwable $e) {
-            \Log::error('Error importing potential donors: ' . $e->getMessage());
-            return redirect()->back()->with('error', 'Terjadi kesalahan saat memproses file calon donatur: ' . $e->getMessage());
-        }
+        return $this->importProspectsFromFile($request, 'data calon donatur');
     }
 
     public function transactionsDashboard(Request $request)
@@ -5061,29 +5260,54 @@ class AdminController extends Controller
 
     public function prospectsDashboard(Request $request)
     {
-        $query = Prospect::with('responses');
-
-        if ($request->filled('start_date')) {
-            $query->whereDate('created_at', '>=', $request->start_date);
-        }
-        if ($request->filled('end_date')) {
-            $query->whereDate('created_at', '<=', $request->end_date);
-        }
-
-        $allProspects = $query->get();
+        $hasCrm = $this->prospectsHasCrmColumns();
+        $allProspects = $this->buildProspectsQuery($request, true)->get();
         $totalAllProspects = $allProspects->count();
 
-        // Prospect Donors vs Calon Donatur (A prospect converted if user exists with matching phone/email)
-        $donorEmails = User::where('role', 'user')->whereNotNull('email')->pluck('email')->filter()->toArray();
-        $donorPhones = User::where('role', 'user')->whereNotNull('phone')->pluck('phone')->filter()->toArray();
-        
-        $convertedProspects = $allProspects->filter(function($p) use ($donorEmails, $donorPhones) {
-            return ($p->email && in_array($p->email, $donorEmails)) || ($p->phone && in_array($p->phone, $donorPhones));
-        });
+        // Preload donor lookup maps in 1 query (avoids N+1 queries inside loops)
+        $donorUsers = User::where('role', 'user')
+            ->select('id', 'donor_id', 'email', 'phone', 'office_id', 'segment', 'rfm_alltime', 'pic_prospect_id')
+            ->with(['office', 'picProspect'])
+            ->get();
+        $donorsById    = $donorUsers->keyBy('id');
+        $donorsByEmail = [];
+        $donorsByPhone = [];
+        foreach ($donorUsers as $du) {
+            if (!empty($du->email)) {
+                $donorsByEmail[strtolower($du->email)] = $du;
+            }
+            if (!empty($du->phone)) {
+                $donorsByPhone[$du->phone] = $du;
+            }
+        }
 
-        $prospectDonors = $convertedProspects->count();
-        $prospectCalonDonors = max(0, $totalAllProspects - $prospectDonors);
-        $totalPotensiDana = 0; // Dynamic default
+        $resolveDonorUser = function ($p) use ($hasCrm, $donorsById, $donorsByEmail, $donorsByPhone) {
+            if ($hasCrm && !empty($p->converted_user_id) && $donorsById->has($p->converted_user_id)) {
+                return $donorsById->get($p->converted_user_id);
+            }
+            if (!empty($p->email) && isset($donorsByEmail[strtolower($p->email)])) {
+                return $donorsByEmail[strtolower($p->email)];
+            }
+            if (!empty($p->phone) && isset($donorsByPhone[$p->phone])) {
+                return $donorsByPhone[$p->phone];
+            }
+            return null;
+        };
+
+        $convertedList = collect();
+        $calonList = collect();
+        foreach ($allProspects as $p) {
+            $matchedUser = $resolveDonorUser($p);
+            if ($matchedUser || ($hasCrm && !empty($p->converted_user_id))) {
+                $convertedList->push(['prospect' => $p, 'user' => $matchedUser]);
+            } else {
+                $calonList->push($p);
+            }
+        }
+
+        $prospectDonors      = $convertedList->count();
+        $prospectCalonDonors = $calonList->count();
+        $totalPotensiDana    = $hasCrm ? (float) $allProspects->sum(fn($p) => (float) ($p->potential_amount ?? 0)) : 0.0;
 
         $prospectMedia     = ProspectMedia::orderBy('name')->get();
         $prospectResponses = MasterProspectResponse::orderBy('name')->get();
@@ -5095,16 +5319,37 @@ class AdminController extends Controller
         $picUsers          = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get();
 
         // 1 & 2. Chart Prospek Per Tanggal (Potensi & Total)
-        $byDate = $allProspects->groupBy(function($p) {
+        $byDate = $allProspects->groupBy(function ($p) use ($hasCrm) {
+            if ($hasCrm && $p->prospect_date) {
+                return $p->prospect_date->format('Y-m-d');
+            }
             return $p->created_at ? $p->created_at->format('Y-m-d') : date('Y-m-d');
         })->sortKeys();
 
-        $chartProspekDates = $byDate->keys()->toArray();
-        $chartProspekCounts = $byDate->map(fn($group) => $group->count())->values()->toArray();
-        $chartProspekPotensiValues = array_fill(0, count($chartProspekDates), 0);
+        $chartProspekDates         = $byDate->keys()->toArray();
+        $chartProspekCounts        = $byDate->map(fn($group) => $group->count())->values()->toArray();
+        $chartProspekPotensiValues = $byDate->map(fn($group) => $hasCrm ? round((float) $group->sum('potential_amount'), 2) : 0)->values()->toArray();
 
-        // 3-10. Dynamic Distribusi Data for Pie Charts
-        if ($totalAllProspects == 0) {
+        $palette = ['#38bdf8', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#f43f5e'];
+        $buildRealPie = function (callable $labelResolver) use ($allProspects, $totalAllProspects, $palette) {
+            if ($totalAllProspects === 0) {
+                return [];
+            }
+            $grouped = $allProspects->groupBy($labelResolver)->sortByDesc->count();
+            $out = [];
+            $i = 0;
+            foreach ($grouped as $label => $items) {
+                $out[] = [
+                    'name'  => $label ?: 'Belum Diisi',
+                    'y'     => round(($items->count() / $totalAllProspects) * 100, 1),
+                    'color' => $palette[$i % count($palette)],
+                ];
+                $i++;
+            }
+            return $out;
+        };
+
+        if ($totalAllProspects === 0) {
             $chartDistribusiTargetData     = [];
             $chartRespData                 = [];
             $chartDistribusiMediaData      = [];
@@ -5114,130 +5359,89 @@ class AdminController extends Controller
             $chartDistribusiRumpunData     = [];
             $chartDistribusiCampaignData   = [];
         } else {
-            // 3. Chart Distribusi Target (Pie)
-            $safeTotalTarget = $totalAllProspects;
             $chartDistribusiTargetData = [
-                ['name' => 'Calon Donatur', 'y' => round(($prospectCalonDonors / $safeTotalTarget) * 100, 1), 'color' => '#38bdf8'],
-                ['name' => 'Donatur Resmi', 'y' => round(($prospectDonors / $safeTotalTarget) * 100, 1), 'color' => '#10b981'],
+                ['name' => 'Calon Donatur', 'y' => round(($prospectCalonDonors / $totalAllProspects) * 100, 1), 'color' => '#38bdf8'],
+                ['name' => 'Donatur Resmi', 'y' => round(($prospectDonors / $totalAllProspects) * 100, 1), 'color' => '#10b981'],
             ];
 
-            // 4. Chart Distribusi Respon (Pie)
-            $allResponses = ProspectResponse::whereIn('prospect_id', $allProspects->pluck('id'))->get();
-            $totalRespCount = $allResponses->count();
-            $respGrouped = $allResponses->groupBy('status');
-            $chartRespData = [];
-            $colorPalette = ['#38bdf8', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6', '#06b6d4'];
-            $cIdx = 0;
-            if ($totalRespCount > 0) {
-                foreach ($respGrouped as $status => $items) {
-                    $chartRespData[] = [
-                        'name'  => $status ?: 'Follow Up',
-                        'y'     => round(($items->count() / $totalRespCount) * 100, 1),
-                        'color' => $colorPalette[$cIdx % count($colorPalette)],
-                    ];
-                    $cIdx++;
+            $chartRespData = $buildRealPie(function ($p) use ($hasCrm) {
+                if ($hasCrm && $p->masterResponse?->name) {
+                    return $p->masterResponse->name;
                 }
-            } else {
-                $chartRespData = [['name' => 'Belum Diprospek', 'y' => 100.0, 'color' => '#38bdf8']];
-            }
+                return $p->latestResponse?->status ?: 'Belum Diprospek';
+            });
 
-            // 5-10. Dynamic Distribusi Data for Pie Charts
-            $buildPieDistribution = function($collection, $fallbackName = 'Umum') {
-                if ($collection->isEmpty()) {
-                    return [['name' => $fallbackName, 'y' => 100.0, 'color' => '#38bdf8']];
-                }
-                $pct = round(100.0 / $collection->count(), 1);
-                $colors = ['#38bdf8', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
-                $res = [];
-                foreach ($collection->values() as $idx => $item) {
-                    $res[] = [
-                        'name'  => $item->name ?? $item->title ?? $fallbackName,
-                        'y'     => $pct,
-                        'color' => $colors[$idx % count($colors)],
-                    ];
-                }
-                return $res;
-            };
-
-            $chartDistribusiMediaData      = $buildPieDistribution($prospectMedia, 'WhatsApp');
-            $chartDistribusiMetodeData     = $buildPieDistribution($prospectMethods, 'Direct/Chat');
-            $chartDistribusiJenisData      = $buildPieDistribution($prospectTypes, 'Follow Up');
-            $fundraisers                   = Fundraiser::where('status', 'Aktif')->get();
-            $chartDistribusiFundraiserData = $buildPieDistribution($fundraisers, 'CRM Staff');
-            $chartDistribusiRumpunData     = $buildPieDistribution($programGroups, 'Umum');
-            $chartDistribusiCampaignData   = $buildPieDistribution($programs->take(6), 'Program Kemanusiaan');
+            $chartDistribusiMediaData      = $buildRealPie(fn($p) => $hasCrm ? ($p->media?->name ?: 'Belum Diisi') : 'Belum Diisi');
+            $chartDistribusiMetodeData     = $buildRealPie(fn($p) => $hasCrm ? ($p->method?->name ?: 'Belum Diisi') : 'Belum Diisi');
+            $chartDistribusiJenisData      = $buildRealPie(fn($p) => $hasCrm ? ($p->type?->name ?: 'Belum Diisi') : 'Belum Diisi');
+            $chartDistribusiFundraiserData = $buildRealPie(fn($p) => $hasCrm ? ($p->fundraiser?->name ?: 'Belum Diisi') : 'Belum Diisi');
+            $chartDistribusiRumpunData     = $buildRealPie(fn($p) => $hasCrm ? ($p->programGroup?->name ?: 'Belum Diisi') : 'Belum Diisi');
+            $chartDistribusiCampaignData   = $buildRealPie(fn($p) => $hasCrm ? ($p->campaign?->title ?: 'Belum Diisi') : 'Belum Diisi');
         }
 
-        // 11. Chart Total Prospek by PIC
+        // 11. Chart & Resume Prospek by Real PIC
+        $picGroups = $allProspects->groupBy(fn($p) => ($hasCrm && $p->pic?->name) ? $p->pic->name : 'Belum Ada PIC')
+            ->sortByDesc->count();
         $chartPicCategories = [];
-        $chartPicValues = [];
-        $resumeProspekPic = [];
-        foreach ($picUsers as $pic) {
-            $chartPicCategories[] = $pic->name;
-            $chartPicValues[] = $totalAllProspects > 0 ? (int)ceil($totalAllProspects / max(1, $picUsers->count())) : 0;
-            $resumeProspekPic[] = [
-                'name'    => $pic->name,
-                'total'   => $totalAllProspects > 0 ? (int)ceil($totalAllProspects / max(1, $picUsers->count())) : 0,
-                'potensi' => 0,
-            ];
-        }
-        if (empty($chartPicCategories)) {
-            $chartPicCategories = ['CRM Staff'];
-            $chartPicValues = [$totalAllProspects];
-            $resumeProspekPic[] = ['name' => 'CRM Staff', 'total' => $totalAllProspects, 'potensi' => 0];
+        $chartPicValues     = [];
+        $resumeProspekPic   = [];
+        foreach ($picGroups as $picName => $items) {
+            $cnt = $items->count();
+            $pot = $hasCrm ? (float) $items->sum('potential_amount') : 0.0;
+            $chartPicCategories[] = $picName;
+            $chartPicValues[]     = $cnt;
+            $resumeProspekPic[]   = ['name' => $picName, 'total' => $cnt, 'potensi' => $pot];
         }
 
-        // 12. Chart Total Data by Kantor
+        // 12. Chart & Resume Prospek by Real Kantor Layanan
+        $officeGroups = $allProspects->groupBy(fn($p) => ($hasCrm && $p->office?->name) ? $p->office->name : 'Belum Ditentukan')
+            ->sortByDesc->count();
         $chartOfficeCategories = [];
-        $chartOfficeValues = [];
-        $resumeProspekOffice = [];
-        foreach ($offices as $ofc) {
-            $chartOfficeCategories[] = $ofc->name;
-            $chartOfficeValues[] = $totalAllProspects > 0 ? (int)ceil($totalAllProspects / max(1, $offices->count())) : 0;
-            $resumeProspekOffice[] = [
-                'name'    => $ofc->name,
-                'total'   => $totalAllProspects > 0 ? (int)ceil($totalAllProspects / max(1, $offices->count())) : 0,
-                'potensi' => 0,
-            ];
-        }
-        if (empty($chartOfficeCategories)) {
-            $chartOfficeCategories = ['Kantor Pusat'];
-            $chartOfficeValues = [$totalAllProspects];
-            $resumeProspekOffice[] = ['name' => 'Kantor Pusat', 'total' => $totalAllProspects, 'potensi' => 0];
+        $chartOfficeValues     = [];
+        $resumeProspekOffice   = [];
+        foreach ($officeGroups as $officeName => $items) {
+            $cnt = $items->count();
+            $pot = $hasCrm ? (float) $items->sum('potential_amount') : 0.0;
+            $chartOfficeCategories[] = $officeName;
+            $chartOfficeValues[]     = $cnt;
+            $resumeProspekOffice[]   = ['name' => $officeName, 'total' => $cnt, 'potensi' => $pot];
         }
 
-        // Top 20 Donors from Prospects
-        $topProspekDonors = [];
-        foreach ($convertedProspects->take(20) as $cp) {
-            $userMatch = User::where('role', 'user')->where(function($q) use ($cp) {
-                if ($cp->email) $q->where('email', $cp->email);
-                if ($cp->phone) $q->orWhere('phone', $cp->phone);
-            })->first();
+        // Top 20 Converted Donors sorted by Potensi Dana DESC
+        $topProspekDonors = $convertedList
+            ->sortByDesc(fn($pair) => $hasCrm ? (float) ($pair['prospect']->potential_amount ?? 0) : $pair['prospect']->responses->count())
+            ->take(20)
+            ->values()
+            ->map(function ($pair) use ($hasCrm) {
+                $cp = $pair['prospect'];
+                $userMatch = $pair['user'];
+                return [
+                    'name'       => $cp->name,
+                    'id_donatur' => $userMatch ? ($userMatch->donor_id ?: ('DNR-' . str_pad($userMatch->id, 5, '0', STR_PAD_LEFT))) : ('PRS-' . str_pad($cp->id, 5, '0', STR_PAD_LEFT)),
+                    'office'     => ($hasCrm ? $cp->office?->name : null) ?: ($userMatch?->office?->name ?: '-'),
+                    'segment'    => ($hasCrm ? $cp->segment : null) ?: ($userMatch?->segment ?: '-'),
+                    'profile'    => $userMatch?->rfm_alltime ?: 'Donatur Baru',
+                    'pic'        => ($hasCrm ? $cp->pic?->name : null) ?: ($userMatch?->picProspect?->name ?: '-'),
+                    'total'      => $cp->responses->count(),
+                    'potensi'    => $hasCrm ? (float) ($cp->potential_amount ?? 0) : 0.0,
+                ];
+            })
+            ->all();
 
-            $topProspekDonors[] = [
-                'name'       => $cp->name,
-                'id_donatur' => $userMatch ? ($userMatch->donor_id ?: ('DNR-' . str_pad($userMatch->id, 5, '0', STR_PAD_LEFT))) : ('PRS-' . str_pad($cp->id, 5, '0', STR_PAD_LEFT)),
-                'office'     => $userMatch && $userMatch->office ? $userMatch->office->name : 'Kantor Pusat',
-                'segment'    => $userMatch && $userMatch->segment ? $userMatch->segment : 'Digital/Web',
-                'profile'    => $userMatch && $userMatch->rfm_alltime ? $userMatch->rfm_alltime : 'Donatur Baru',
-                'pic'        => $userMatch && $userMatch->picProspect ? $userMatch->picProspect->name : 'CRM Staff',
-                'total'      => $cp->responses->count(),
-                'potensi'    => 0,
-            ];
-        }
-
-        // Top 20 Prospects (Calon Donatur)
-        $topProspekCalonDonors = [];
-        foreach ($allProspects->take(20) as $p) {
-            $topProspekCalonDonors[] = [
+        // Top 20 Calon Donatur sorted by Potensi Dana DESC
+        $topProspekCalonDonors = $calonList
+            ->sortByDesc(fn($p) => $hasCrm ? (float) ($p->potential_amount ?? 0) : $p->responses->count())
+            ->take(20)
+            ->values()
+            ->map(fn($p) => [
                 'name'    => $p->name,
                 'phone'   => $p->phone ?: '-',
                 'email'   => $p->email ?: '-',
-                'pic'     => Auth::user() ? Auth::user()->name : 'CRM Staff',
+                'pic'     => ($hasCrm ? $p->pic?->name : null) ?: '-',
                 'total'   => $p->responses->count(),
-                'potensi' => 0,
-            ];
-        }
+                'potensi' => $hasCrm ? (float) ($p->potential_amount ?? 0) : 0.0,
+            ])
+            ->all();
 
         return view('admin.prospects_dashboard', [
             'totalAllProspects'             => $totalAllProspects,

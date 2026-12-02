@@ -103,7 +103,7 @@
                                     <h3 class="font-montserrat font-black uppercase text-xs sm:text-sm text-slate-900 italic">{{ $p->name }}</h3>
                                     <span class="text-xs text-slate-600 font-bold uppercase tracking-wider block mt-1.5">HP: {{ $p->phone ?? '-' }} | Email: {{ $p->email ?? '-' }}</span>
                                 </div>
-                                <span class="text-xs text-slate-600 font-black uppercase tracking-wider bg-slate-50 border border-slate-200 px-2.5 py-1 rounded">Terdaftar: {{ $p->created_at->format('d M Y') }}</span>
+                                <span class="text-xs text-slate-600 font-black uppercase tracking-wider bg-slate-50 border border-slate-200 px-2.5 py-1 rounded">Terdaftar: {{ $p->created_at ? $p->created_at->format('d M Y') : '-' }}</span>
                             </div>
 
                             <!-- Add response form -->

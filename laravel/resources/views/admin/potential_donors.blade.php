@@ -15,14 +15,36 @@
         id: null,
         name: '',
         phone: '',
-        email: ''
+        email: '',
+        office_id: '',
+        pic_id: '',
+        media_id: '',
+        method_id: '',
+        program_group_id: '',
+        campaign_id: '',
+        response_id: '',
+        potential_amount: '',
+        prospect_date: '',
+        address: '',
+        notes: ''
     },
     openEdit(item) {
         this.editData = {
             id: item.id,
             name: item.name ?? '',
             phone: item.phone ?? '',
-            email: item.email ?? ''
+            email: item.email ?? '',
+            office_id: item.office_id ?? '',
+            pic_id: item.pic_id ?? '',
+            media_id: item.media_id ?? '',
+            method_id: item.method_id ?? '',
+            program_group_id: item.program_group_id ?? '',
+            campaign_id: item.campaign_id ?? '',
+            response_id: item.response_id ?? '',
+            potential_amount: item.potential_amount ?? 0,
+            prospect_date: item.prospect_date ? String(item.prospect_date).slice(0, 10) : '',
+            address: item.address ?? '',
+            notes: item.notes ?? ''
         };
         this.showEditModal = true;
     },
@@ -68,6 +90,12 @@
                     {{ session('success') }}
                 </div>
             @endif
+            @if(session('error'))
+                <div role="alert" class="bg-rose-50 border border-rose-200 text-rose-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-center gap-3">
+                    <i class="fa-solid fa-circle-exclamation text-rose-700"></i>
+                    {{ session('error') }}
+                </div>
+            @endif
             @if($errors->any())
                 <div role="alert" class="bg-rose-50 border border-rose-200 text-rose-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-start gap-3">
                     <i class="fa-solid fa-circle-exclamation text-rose-700 mt-0.5"></i>
@@ -93,9 +121,9 @@
                         
                         <label for="pd_is_donor" class="text-xs font-bold text-slate-700">Set Donatur :</label>
                         <select id="pd_is_donor" name="is_donor" class="border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-primary-600">
-                            <option value="Belum">Belum</option>
-                            <option value="Sudah">Sudah</option>
-                            <option value="All">All</option>
+                            <option value="All" {{ request('is_donor', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                            <option value="Belum" {{ request('is_donor') === 'Belum' ? 'selected' : '' }}>Belum</option>
+                            <option value="Sudah" {{ request('is_donor') === 'Sudah' ? 'selected' : '' }}>Sudah</option>
                         </select>
 
                         <button type="submit" class="bg-white hover:border-[#063f5c] text-slate-800 hover:text-[#063f5c] border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors">
@@ -136,9 +164,9 @@
                                 <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Pernah Diprospek</span>
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter pernah diprospek" name="ever_prospected" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
-                                    <option value="All">All</option>
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="All" {{ request('ever_prospected', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                                    <option value="Ya" {{ request('ever_prospected') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('ever_prospected') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                             <div class="flex items-center gap-2 min-w-0">
@@ -147,7 +175,7 @@
                                 <select aria-label="Filter respon prospek terakhir" name="last_response" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Last Respon Prospek</option>
                                     @foreach($prospectResponses as $pr)
-                                        <option value="{{ $pr->id }}">{{ $pr->name }}</option>
+                                        <option value="{{ $pr->id }}" {{ request('last_response') == $pr->id ? 'selected' : '' }}>{{ $pr->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -161,7 +189,7 @@
                                 <select aria-label="Filter media prospek terakhir" name="last_media" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Last Media Prospek</option>
                                     @foreach($prospectMedia as $pm)
-                                        <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                                        <option value="{{ $pm->id }}" {{ request('last_media') == $pm->id ? 'selected' : '' }}>{{ $pm->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -169,9 +197,9 @@
                                 <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Ada No HP</span>
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter kepemilikan nomor HP" name="has_phone" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
-                                    <option value="All">All</option>
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="All" {{ request('has_phone', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                                    <option value="Ya" {{ request('has_phone') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('has_phone') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                         </div>
@@ -182,17 +210,18 @@
                                 <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Ada Email</span>
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter kepemilikan email" name="has_email" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
-                                    <option value="All">All</option>
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="All" {{ request('has_email', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                                    <option value="Ya" {{ request('has_email') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('has_email') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                             <div class="flex items-center gap-2 min-w-0">
                                 <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Aktif</span>
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter status aktif" name="is_active" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="All" {{ request('is_active', 'All') === 'All' ? 'selected' : '' }}>All</option>
+                                    <option value="Ya" {{ request('is_active') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('is_active') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                         </div>
@@ -276,9 +305,12 @@
                                     }
                                     $waMsg = urlencode("Assalamu'alaikum Kak " . $pd->name);
                                     $waUrl = $phoneClean ? "https://api.whatsapp.com/send?phone={$phoneClean}&text={$waMsg}" : '#';
-                                    $lastResp = $pd->responses ? $pd->responses->last() : null;
+                                    $lastResp = $pd->latestResponse ?: ($pd->responses ? $pd->responses->last() : null);
+                                    $lastRespTime = ($lastResp && $lastResp->created_at) ? $lastResp->created_at->format('Y-m-d H:i:s') : '-';
+                                    $tglAwal = $pd->prospect_date ? $pd->prospect_date->format('Y-m-d') : ($pd->created_at ? $pd->created_at->format('Y-m-d') : '-');
+                                    $responText = $pd->masterResponse?->name ?: ($lastResp ? $lastResp->status : 'Belum Diprospek');
                                 @endphp
-                                <tr @click="selectedItem = {{ json_encode($pd) }}; selectedId = {{ $pd->id }}; selectedName = '{{ addslashes($pd->name) }}'" 
+                                <tr @click="selectedItem = {{ \Illuminate\Support\Js::from($pd) }}; selectedId = {{ $pd->id }}; selectedName = {{ \Illuminate\Support\Js::from($pd->name) }}" 
                                     :class="selectedId === {{ $pd->id }} ? 'bg-primary-50/80 border-l-4 border-[#063f5c]' : 'hover:bg-slate-50/80'"
                                     class="cursor-pointer transition-colors">
                                     <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $potentialDonors->firstItem() + $index }}</td>
@@ -287,10 +319,10 @@
                                     <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $pd->created_at ? $pd->created_at->format('Y-m-d H:i:s') : '-' }}</td>
                                     <td class="py-3.5 px-4 font-mono text-slate-600">{{ $pd->phone ?: '-' }}</td>
                                     <td class="py-3.5 px-4 text-slate-600">{{ $pd->email ?: '-' }}</td>
-                                    <td class="py-3.5 px-4 text-slate-800">{{ Auth::user()->name }}</td>
-                                    <td class="py-3.5 px-4 text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $pd->created_at ? $pd->created_at->format('Y-m-d') : '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-800">{{ $pd->pic?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600 max-w-xs truncate">{{ $pd->address ?: '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600 max-w-xs truncate">{{ $pd->notes ?: '-' }}</td>
+                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $tglAwal }}</td>
                                     
                                     {{-- ACTION COLUMN WITH WHATSAPP & EDIT ICONS --}}
                                     <td class="py-3.5 px-4 text-center bg-slate-50">
@@ -310,30 +342,30 @@
                                             @endif
 
                                             {{-- Edit Icon --}}
-                                            <button type="button" @click="openEdit({{ json_encode($pd) }})" 
+                                            <button type="button" @click="openEdit({{ \Illuminate\Support\Js::from($pd) }})" 
                                                     aria-label="Edit Data Calon Donatur"
-                                                    class="inline-flex items-center justify-center w-9 h-9 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-slate-300 rounded-lg shadow-sm transition-colors" 
+                                                    class="inline-flex items-center justify-center w-11 h-11 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-slate-300 rounded-lg shadow-sm transition-colors" 
                                                     title="Edit Data Calon Donatur">
-                                                <i class="fa-solid fa-pen-to-square text-xs"></i>
+                                                <i class="fa-solid fa-pen-to-square text-xs" aria-hidden="true"></i>
                                             </button>
                                         </div>
                                     </td>
 
-                                    <td class="py-3.5 px-4 font-bold text-slate-800">{{ Auth::user()->name }}</td>
-                                    <td class="py-3.5 px-4 text-center font-bold text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $lastResp ? $lastResp->created_at->format('Y-m-d H:i:s') : '-' }}</td>
-                                    <td class="py-3.5 px-4 font-bold text-slate-600">{{ $lastResp ? 'WhatsApp' : '-' }}</td>
+                                    <td class="py-3.5 px-4 font-bold text-slate-800">{{ $pd->pic?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-center font-bold {{ $pd->converted_user_id ? 'text-emerald-700' : 'text-slate-600' }}">{{ $pd->converted_user_id ? 'Ya' : 'Belum' }}</td>
+                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $pd->converted_at ? $pd->converted_at->format('Y-m-d') : '-' }}</td>
+                                    <td class="py-3.5 px-4 text-center font-mono text-slate-600">{{ $lastRespTime }}</td>
+                                    <td class="py-3.5 px-4 font-bold text-slate-600">{{ $pd->media?->name ?? '-' }}</td>
                                     <td class="py-3.5 px-4 whitespace-nowrap">
-                                        <span class="inline-block whitespace-nowrap {{ $lastResp ? 'text-emerald-700' : 'text-amber-800' }} text-xs font-bold">
-                                            {{ $lastResp ? $lastResp->status : 'Belum Diprospek' }}
+                                        <span class="inline-block whitespace-nowrap {{ ($pd->masterResponse || $lastResp) ? 'text-emerald-700' : 'text-amber-800' }} text-xs font-bold">
+                                            {{ $responText }}
                                         </span>
                                     </td>
-                                    <td class="py-3.5 px-4 text-right font-black text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-slate-700">-</td>
-                                    <td class="py-3.5 px-4 text-slate-800">-</td>
-                                    <td class="py-3.5 px-4 text-slate-900 font-medium">-</td>
-                                    <td class="py-3.5 px-4 text-slate-600 italic max-w-xs truncate">{{ $lastResp ? $lastResp->response : '-' }}</td>
+                                    <td class="py-3.5 px-4 text-right font-black text-emerald-700 font-mono">{{ ($pd->potential_amount ?? 0) > 0 ? 'Rp ' . number_format($pd->potential_amount, 0, ',', '.') : '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-700">{{ $pd->method?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-800">{{ $pd->programGroup?->name ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-900 font-medium">{{ $pd->campaign?->title ?? '-' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600 italic max-w-xs truncate">{{ ($lastResp && $lastResp->response) ? $lastResp->response : ($pd->notes ?: '-') }}</td>
                                 </tr>
                             @empty
                                 <tr>
@@ -357,7 +389,7 @@
     {{-- Modal Add Calon Donatur --}}
     <div x-show="showAddModal" x-cloak @keydown.escape.window="showAddModal = false" role="dialog" aria-modal="true" aria-labelledby="add-potential-donor-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-slate-900/60" @click="showAddModal = false"></div>
-        <div class="relative z-10 bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div class="relative z-10 bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h2 id="add-potential-donor-title" class="text-base font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
                     <i class="fa-solid fa-user-plus text-emerald-700"></i> Tambah Data Calon Donatur
@@ -366,9 +398,15 @@
             </div>
             <form action="{{ route('admin.potential_donors.store') }}" method="POST" class="space-y-4 text-xs font-semibold text-slate-700">
                 @csrf
-                <div class="space-y-1">
-                    <label for="add_pd_name">Nama Lengkap / Mitra <span class="text-rose-700">*</span></label>
-                    <input id="add_pd_name" type="text" name="name" required placeholder="Contoh: Nama Calon Donatur" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_pd_name">Nama Lengkap / Mitra <span class="text-rose-700">*</span></label>
+                        <input id="add_pd_name" type="text" name="name" required placeholder="Contoh: Nama Calon Donatur" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_pd_date">Tgl Awal Prospek</label>
+                        <input id="add_pd_date" type="date" name="prospect_date" value="{{ date('Y-m-d') }}" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
@@ -378,6 +416,68 @@
                     <div class="space-y-1">
                         <label for="add_pd_email">Email</label>
                         <input id="add_pd_email" type="email" name="email" placeholder="Contoh: calon@email.com" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_pd_pic">PIC Prospek</label>
+                        <select id="add_pd_pic" name="pic_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            @foreach($picUsers as $pic)
+                                <option value="{{ $pic->id }}" {{ Auth::id() === $pic->id ? 'selected' : '' }}>{{ $pic->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_pd_media">Media Prospek</label>
+                        <select id="add_pd_media" name="media_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Media</option>
+                            @foreach($prospectMedia as $pm)
+                                <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_pd_potential">Potensi Donasi (Rp)</label>
+                        <input id="add_pd_potential" type="number" name="potential_amount" min="0" value="0" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_pd_method">Metode</label>
+                        <select id="add_pd_method" name="method_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Metode</option>
+                            @foreach($prospectMethods as $pmt)
+                                <option value="{{ $pmt->id }}">{{ $pmt->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_pd_campaign">Campaign</label>
+                        <select id="add_pd_campaign" name="campaign_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Campaign</option>
+                            @foreach($programs as $prg)
+                                <option value="{{ $prg->id }}">{{ $prg->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_pd_response">Respon Terakhir</label>
+                        <select id="add_pd_response" name="response_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Respon</option>
+                            @foreach($prospectResponses as $pr)
+                                <option value="{{ $pr->id }}">{{ $pr->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="add_pd_address">Alamat</label>
+                        <input id="add_pd_address" type="text" name="address" placeholder="Alamat lengkap..." class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="add_pd_notes">Keterangan</label>
+                        <input id="add_pd_notes" type="text" name="notes" placeholder="Catatan prospek..." class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
                 </div>
                 <div class="flex justify-end gap-3 pt-3">
@@ -391,7 +491,7 @@
     {{-- Modal Edit Calon Donatur --}}
     <div x-show="showEditModal" x-cloak @keydown.escape.window="showEditModal = false" role="dialog" aria-modal="true" aria-labelledby="edit-potential-donor-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-slate-900/60" @click="showEditModal = false"></div>
-        <div class="relative z-10 bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div class="relative z-10 bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b border-slate-100 pb-3">
                 <h2 id="edit-potential-donor-title" class="text-base font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
                     <i class="fa-solid fa-pen-to-square text-primary-600"></i> Edit Data Calon Donatur
@@ -401,9 +501,15 @@
             <form :action="'{{ url('admin/potential-donors') }}/' + editData.id + '/update'" method="POST" class="space-y-4 text-xs font-semibold text-slate-700">
                 @csrf
                 @method('PUT')
-                <div class="space-y-1">
-                    <label for="edit_pd_name">Nama Lengkap / Mitra <span class="text-rose-700">*</span></label>
-                    <input id="edit_pd_name" type="text" name="name" x-model="editData.name" required class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_pd_name">Nama Lengkap / Mitra <span class="text-rose-700">*</span></label>
+                        <input id="edit_pd_name" type="text" name="name" x-model="editData.name" required class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_pd_date">Tgl Awal Prospek</label>
+                        <input id="edit_pd_date" type="date" name="prospect_date" x-model="editData.prospect_date" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
@@ -413,6 +519,69 @@
                     <div class="space-y-1">
                         <label for="edit_pd_email">Email</label>
                         <input id="edit_pd_email" type="email" name="email" x-model="editData.email" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_pd_pic">PIC Prospek</label>
+                        <select id="edit_pd_pic" name="pic_id" x-model="editData.pic_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih PIC</option>
+                            @foreach($picUsers as $pic)
+                                <option value="{{ $pic->id }}">{{ $pic->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_pd_media">Media Prospek</label>
+                        <select id="edit_pd_media" name="media_id" x-model="editData.media_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Media</option>
+                            @foreach($prospectMedia as $pm)
+                                <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_pd_potential">Potensi Donasi (Rp)</label>
+                        <input id="edit_pd_potential" type="number" name="potential_amount" min="0" x-model="editData.potential_amount" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_pd_method">Metode</label>
+                        <select id="edit_pd_method" name="method_id" x-model="editData.method_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Metode</option>
+                            @foreach($prospectMethods as $pmt)
+                                <option value="{{ $pmt->id }}">{{ $pmt->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_pd_campaign">Campaign</label>
+                        <select id="edit_pd_campaign" name="campaign_id" x-model="editData.campaign_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Campaign</option>
+                            @foreach($programs as $prg)
+                                <option value="{{ $prg->id }}">{{ $prg->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_pd_response">Respon Terakhir</label>
+                        <select id="edit_pd_response" name="response_id" x-model="editData.response_id" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 min-h-[44px] focus:border-primary-600">
+                            <option value="">Pilih Respon</option>
+                            @foreach($prospectResponses as $pr)
+                                <option value="{{ $pr->id }}">{{ $pr->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="edit_pd_address">Alamat</label>
+                        <input id="edit_pd_address" type="text" name="address" x-model="editData.address" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="edit_pd_notes">Keterangan</label>
+                        <input id="edit_pd_notes" type="text" name="notes" x-model="editData.notes" class="w-full border border-slate-300 rounded-xl px-4 py-2.5 min-h-[44px] focus:border-primary-600">
                     </div>
                 </div>
                 <div class="flex justify-end gap-3 pt-3">

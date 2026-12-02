@@ -211,12 +211,23 @@ class FieldController extends Controller
     public function storeProspect(Request $request)
     {
         $request->validate([
-            'name' => 'required|string|max:255',
-            'phone' => 'nullable|string|max:20',
+            'name'  => 'required|string|max:255',
+            'phone' => 'nullable|string|max:50',
             'email' => 'nullable|email|max:255',
         ]);
 
-        Prospect::create($request->all());
+        $data = [
+            'name'  => trim((string) $request->name),
+            'phone' => $request->filled('phone') ? trim((string) $request->phone) : null,
+            'email' => $request->filled('email') ? strtolower(trim((string) $request->email)) : null,
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('prospects', 'pic_id')) {
+            $data['pic_id'] = Auth::id();
+            $data['prospect_date'] = now()->toDateString();
+        }
+
+        Prospect::create($data);
 
         return redirect()->back()->with('success', 'Prospek baru berhasil ditambahkan.');
     }
