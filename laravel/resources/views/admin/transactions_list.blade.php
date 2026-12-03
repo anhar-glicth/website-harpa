@@ -7,11 +7,16 @@
         'search',
         'start_date',
         'end_date',
+        'start_time',
+        'end_time',
         'start_insert_date',
         'end_insert_date',
         'program_id',
         'program_group_id',
+        'donor_channel_id',
         'payment_via_id',
+        'pic_prospect',
+        'source_info',
         'min_amount',
         'max_amount',
         'office_id',
@@ -346,6 +351,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter PIC prospek" name="pic_prospect" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Pilih PIC Prospek</option>
+                                    @foreach($picUsers as $pu)
+                                        <option value="{{ $pu->id }}" {{ (string) request('pic_prospect') === (string) $pu->id ? 'selected' : '' }}>{{ $pu->name }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="lg:col-span-4 flex items-center gap-2 min-w-0">

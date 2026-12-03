@@ -4061,7 +4061,31 @@ class AdminController extends Controller
         }
         if ($request->filled('program_group_id')) {
             $query->whereHas('campaign', function($cq) use ($request) {
-                $cq->where('program_group_id', $request->program_group_id);
+                $cq->where('group_id', $request->program_group_id);
+            });
+        }
+        if ($request->filled('start_time') || $request->filled('end_time')) {
+            $timeExpr = DB::connection()->getDriverName() === 'sqlite'
+                ? "strftime('%H:%M', donation_date)"
+                : "TIME_FORMAT(donation_date, '%H:%i')";
+            if ($request->filled('start_time')) {
+                $query->whereRaw("{$timeExpr} >= ?", [substr((string) $request->start_time, 0, 5)]);
+            }
+            if ($request->filled('end_time')) {
+                $query->whereRaw("{$timeExpr} <= ?", [substr((string) $request->end_time, 0, 5)]);
+            }
+        }
+        if ($request->filled('pic_prospect')) {
+            $picId = (int) $request->pic_prospect;
+            $picUser = User::find($picId);
+            $query->where(function ($pq) use ($picId, $picUser) {
+                $pq->where('pic_user_id', $picId)
+                   ->orWhereHas('user', function ($uq) use ($picId) {
+                       $uq->where('pic_prospect_id', $picId);
+                   });
+                if ($picUser) {
+                    $pq->orWhere('pic', $picUser->name);
+                }
             });
         }
         if ($request->filled('payment_via_id')) {
@@ -4173,6 +4197,7 @@ class AdminController extends Controller
         $paymentVias   = PaymentVia::orderBy('name')->get();
         $donorChannels = DonorChannel::orderBy('name')->get();
         $offices       = Office::orderBy('name')->get();
+        $picUsers      = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get(['id', 'name']);
 
         return view('admin.transactions_list', [
             'donations'          => $donations,
@@ -4184,6 +4209,7 @@ class AdminController extends Controller
             'paymentVias'        => $paymentVias,
             'donorChannels'      => $donorChannels,
             'offices'            => $offices,
+            'picUsers'           => $picUsers,
             'active'             => 'transactions_list',
         ]);
     }
