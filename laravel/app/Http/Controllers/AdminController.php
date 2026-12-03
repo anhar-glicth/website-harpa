@@ -3279,7 +3279,15 @@ class AdminController extends Controller
     {
         $query = User::where('role', 'user');
         if ($withRelations) {
-            $query->with(['office', 'latestDonation.campaign', 'latestDonation.paymentVia'])
+            $query->with([
+                'office',
+                'picProspect',
+                'lastProspectMedia',
+                'masterDonatur',
+                'latestDonation.campaign',
+                'latestDonation.paymentVia',
+                'latestConvertedProspect.masterResponse',
+            ])
                 ->withCount('donations')
                 ->withCount(['donations as success_donations_count' => function ($q) {
                     $q->where('payment_status', 'Success');
@@ -3295,6 +3303,7 @@ class AdminController extends Controller
             $query->where(function($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('id', 'like', "%{$search}%")
+                  ->orWhere('donor_id', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('phone', 'like', "%{$search}%");
             });
@@ -3342,6 +3351,134 @@ class AdminController extends Controller
         if ($request->filled('end_insert_date')) {
             $query->whereDate('created_at', '<=', $request->end_insert_date);
         }
+        if ($request->filled('start_donation_date')) {
+            $query->whereHas('donations', function ($dq) use ($request) {
+                $dq->whereDate('donation_date', '>=', $request->start_donation_date);
+            });
+        }
+        if ($request->filled('end_donation_date')) {
+            $query->whereHas('donations', function ($dq) use ($request) {
+                $dq->whereDate('donation_date', '<=', $request->end_donation_date);
+            });
+        }
+        if ($request->filled('start_prospect_date')) {
+            $query->whereDate('prospect_date', '>=', $request->start_prospect_date);
+        }
+        if ($request->filled('end_prospect_date')) {
+            $query->whereDate('prospect_date', '<=', $request->end_prospect_date);
+        }
+        if ($request->filled('ever_donated') && $request->ever_donated !== 'All') {
+            if ($request->ever_donated === 'Ya') {
+                $query->whereHas('donations');
+            } elseif ($request->ever_donated === 'Tidak') {
+                $query->whereDoesntHave('donations');
+            }
+        }
+        if ($request->filled('ever_prospected') && $request->ever_prospected !== 'All') {
+            if ($request->ever_prospected === 'Ya') {
+                $query->whereNotNull('prospect_date');
+            } elseif ($request->ever_prospected === 'Tidak') {
+                $query->whereNull('prospect_date');
+            }
+        }
+        if ($request->filled('profile')) {
+            $profileNeedle = strtolower(trim((string) $request->profile));
+            if ($profileNeedle === 'aktif') {
+                $query->whereHas('donations');
+            } elseif ($profileNeedle === 'baru') {
+                $query->whereDoesntHave('donations');
+            } else {
+                $query->whereHas('masterDonatur', function ($mq) use ($request) {
+                    $mq->where('profil_donatur', 'like', "%{$request->profile}%");
+                });
+            }
+        }
+        if ($request->filled('min_nominal')) {
+            $query->whereHas('latestDonation', function ($dq) use ($request) {
+                $dq->where('amount', '>=', (float) $request->min_nominal);
+            });
+        }
+        if ($request->filled('max_nominal')) {
+            $query->whereHas('latestDonation', function ($dq) use ($request) {
+                $dq->where('amount', '<=', (float) $request->max_nominal);
+            });
+        }
+        if ($request->filled('last_program')) {
+            $query->whereHas('latestDonation', function ($dq) use ($request) {
+                $dq->where('campaign_id', $request->last_program);
+            });
+        }
+        if ($request->filled('last_via_bayar')) {
+            $query->whereHas('latestDonation', function ($dq) use ($request) {
+                $dq->where('payment_via_id', $request->last_via_bayar);
+            });
+        }
+        if ($request->filled('start_time') || $request->filled('end_time')) {
+            $timeExpr = DB::connection()->getDriverName() === 'sqlite'
+                ? "strftime('%H:%M', donation_date)"
+                : "TIME_FORMAT(donation_date, '%H:%i')";
+            $query->whereHas('latestDonation', function ($dq) use ($request, $timeExpr) {
+                if ($request->filled('start_time')) {
+                    $dq->whereRaw("{$timeExpr} >= ?", [substr((string) $request->start_time, 0, 5)]);
+                }
+                if ($request->filled('end_time')) {
+                    $dq->whereRaw("{$timeExpr} <= ?", [substr((string) $request->end_time, 0, 5)]);
+                }
+            });
+        }
+        if ($request->filled('last_prospect_media')) {
+            $query->where('last_prospect_media_id', $request->last_prospect_media);
+        }
+        if ($request->filled('last_response')) {
+            $query->whereHas('convertedProspects', function ($pq) use ($request) {
+                $pq->where('response_id', $request->last_response);
+            });
+        }
+        if ($request->filled('pic_prospect')) {
+            $query->where('pic_prospect_id', $request->pic_prospect);
+        }
+        if ($request->filled('city')) {
+            $city = trim((string) $request->city);
+            $query->where(function ($cq) use ($city) {
+                $cq->where('address', 'like', "%{$city}%")
+                   ->orWhereHas('masterDonatur', function ($mq) use ($city) {
+                       $mq->where('kota', 'like', "%{$city}%")
+                          ->orWhere('provinsi', 'like', "%{$city}%");
+                   });
+            });
+        }
+        if ($request->filled('is_active') && $request->is_active !== 'All') {
+            if ($request->is_active === 'Ya') {
+                $query->where(function ($aq) {
+                    $aq->whereHas('masterDonatur', function ($mq) {
+                        $mq->where('is_aktif', true);
+                    })->orWhereDoesntHave('masterDonatur');
+                });
+            } elseif ($request->is_active === 'Tidak') {
+                $query->whereHas('masterDonatur', function ($mq) {
+                    $mq->where('is_aktif', false);
+                });
+            }
+        }
+        if ($request->filled('category') && $request->category !== 'All') {
+            $query->whereHas('latestDonation.campaign', function ($cq) use ($request) {
+                $cq->where('group_id', $request->category);
+            });
+        }
+        if ($request->filled('rfm_last_90') && $request->rfm_last_90 !== 'All') {
+            $rfm90 = $request->rfm_last_90;
+            $cutoff = now()->subDays(90)->toDateString();
+            if (in_array($rfm90, ['At Risk', 'Hibernating', 'Lost'], true)) {
+                $query->whereDoesntHave('donations', function ($dq) use ($cutoff) {
+                    $dq->where('payment_status', 'Success')->whereDate('donation_date', '>=', $cutoff);
+                });
+            } else {
+                $query->where('rfm_alltime', $rfm90)
+                    ->whereHas('donations', function ($dq) use ($cutoff) {
+                        $dq->where('payment_status', 'Success')->whereDate('donation_date', '>=', $cutoff);
+                    });
+            }
+        }
         if ($request->filled('badge') && $request->badge !== 'All') {
             DonorBadge::applyFilterToDonorsQuery($query, $request->badge);
         }
@@ -3361,6 +3498,10 @@ class AdminController extends Controller
 
         $officeUsers = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get();
         $donorBadges = DonorBadge::activeOrdered();
+        $campaigns = Campaign::where('status', 'approved')->orderBy('title')->get(['id', 'title']);
+        $paymentVias = PaymentVia::orderBy('name')->get(['id', 'name']);
+        $programGroups = ProgramGroup::orderBy('name')->get(['id', 'name']);
+        $prospectResponses = MasterProspectResponse::orderBy('name')->get(['id', 'name']);
 
         return view('admin.donors_list', [
             'donors' => $donors,
@@ -3370,6 +3511,10 @@ class AdminController extends Controller
             'prospectMedia' => $prospectMedia,
             'picUsers' => $officeUsers,
             'donorBadges' => $donorBadges,
+            'campaigns' => $campaigns,
+            'paymentVias' => $paymentVias,
+            'programGroups' => $programGroups,
+            'prospectResponses' => $prospectResponses,
             'active' => 'donors_list',
         ]);
     }

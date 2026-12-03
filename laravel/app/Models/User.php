@@ -188,13 +188,13 @@ class User extends Authenticatable
 
         return match ($this->role) {
             self::ROLE_OPERATOR => in_array($menuKey, [
-                'dashboard', 'offices', 'donor_channels', 'payment_via', 'donor_badges',
+                'dashboard', 'harpa', 'offices', 'donor_channels', 'payment_via', 'donor_badges',
                 'prospect_media', 'prospect_methods', 'prospect_types', 'fundraisers',
                 'prospect_responses', 'donors_list', 'transactions_list', 'transactions_dashboard',
                 'prospects_list', 'potential_donors', 'attendance', 'tasks'
             ]),
             self::ROLE_FINANCE => in_array($menuKey, [
-                'dashboard', 'analytics', 'donations', 'payment_via', 'donors_list',
+                'dashboard', 'harpa', 'analytics', 'donations', 'payment_via', 'donors_list',
                 'transactions_list', 'transactions_dashboard', 'donors_dashboard', 'target_vs_achievement',
                 'distribution_dashboard', 'distributions', 'attendance', 'tasks'
             ]),
@@ -203,7 +203,7 @@ class User extends Authenticatable
                 'distribution_dashboard', 'distributions', 'donors_list', 'attendance', 'tasks'
             ]),
             self::ROLE_CRM_STAFF => in_array($menuKey, [
-                'dashboard', 'analytics', 'donor_badges', 'prospect_media', 'prospect_methods',
+                'dashboard', 'harpa', 'analytics', 'donor_badges', 'prospect_media', 'prospect_methods',
                 'prospect_types', 'prospect_responses', 'targets', 'donors_list', 'donors_dashboard',
                 'prospects_list', 'potential_donors', 'prospects_dashboard', 'target_vs_achievement',
                 'rfm_dashboard', 'attendance', 'tasks'
@@ -236,6 +236,16 @@ class User extends Authenticatable
     public function prospectsManaged()
     {
         return $this->hasMany(User::class, 'pic_prospect_id');
+    }
+
+    public function convertedProspects()
+    {
+        return $this->hasMany(Prospect::class, 'converted_user_id');
+    }
+
+    public function latestConvertedProspect()
+    {
+        return $this->hasOne(Prospect::class, 'converted_user_id')->latestOfMany();
     }
 
     public function lastProspectMedia()

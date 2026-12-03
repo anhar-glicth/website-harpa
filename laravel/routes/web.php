@@ -266,7 +266,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/admin/rfm-dashboard', [AdminController::class, 'rfmDashboard'])->middleware('menu:rfm_dashboard')->name('admin.rfm_dashboard');
 
     // Harpa Data Engine Routes (Alur A - F)
-    Route::prefix('admin/harpa')->name('admin.harpa.')->group(function () {
+    Route::middleware('menu:harpa')->prefix('admin/harpa')->name('admin.harpa.')->group(function () {
         Route::get('/papan-kerja', [HarpaDataController::class, 'papanKerja'])->name('papan_kerja');
         Route::post('/papan-kerja/approve', [HarpaDataController::class, 'papanKerjaApprove'])->name('papan_kerja.approve');
         Route::get('/import-donasi', [HarpaDataController::class, 'importDonationsForm'])->name('import_donasi');

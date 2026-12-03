@@ -7,14 +7,34 @@
         'search',
         'start_reg_date',
         'end_reg_date',
+        'start_donation_date',
+        'end_donation_date',
+        'start_prospect_date',
+        'end_prospect_date',
         'start_insert_date',
         'end_insert_date',
+        'start_time',
+        'end_time',
         'gender',
+        'ever_donated',
+        'ever_prospected',
+        'profile',
         'segment',
+        'min_nominal',
+        'max_nominal',
+        'last_program',
+        'last_response',
+        'last_via_bayar',
+        'last_prospect_media',
+        'pic_prospect',
+        'city',
+        'is_active',
         'office_id',
+        'category',
         'has_phone',
         'has_email',
         'source_info',
+        'rfm_last_90',
         'rfm_alltime',
         'badge',
     ]);
@@ -281,40 +301,26 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter pernah donasi" name="ever_donated" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="Ya" {{ request('ever_donated') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('ever_donated') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                         </div>
 
-                        {{-- Row 4: Profil, Milad, Pernah Diprospek --}}
-                        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-12 gap-3 items-center">
-                            <div class="lg:col-span-4 flex items-center gap-2 min-w-0">
+                        {{-- Row 4: Profil & Pernah Diprospek --}}
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
+                            <div class="md:col-span-1 lg:col-span-7 flex items-center gap-2 min-w-0">
                                 <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Profil</span>
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
-                                <input aria-label="Filter profil" type="text" name="profile" value="{{ request('profile') }}" placeholder="Profil" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
+                                <input aria-label="Filter profil" type="text" name="profile" value="{{ request('profile') }}" placeholder="Aktif / Baru / Profil" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                             </div>
-                            <div class="lg:col-span-4 flex items-center gap-2 min-w-0">
-                                <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Milad</span>
-                                <span class="shrink-0 text-slate-600 font-bold">:</span>
-                                <select aria-label="Tanggal milad" name="milad_date" class="w-20 shrink-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600">
-                                    <option value="">Tgl</option>
-                                    @for($i=1; $i<=31; $i++) <option value="{{ $i }}">{{ $i }}</option> @endfor
-                                </select>
-                                <select aria-label="Bulan milad" name="milad_month" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600">
-                                    <option value="">Bln</option>
-                                    @foreach(['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'] as $mIdx => $mName)
-                                        <option value="{{ $mIdx+1 }}">{{ $mName }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div class="lg:col-span-4 flex items-center gap-2 min-w-0">
+                            <div class="md:col-span-1 lg:col-span-5 flex items-center gap-2 min-w-0">
                                 <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Pernah Diprospek</span>
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter pernah diprospek" name="ever_prospected" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="Ya" {{ request('ever_prospected') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('ever_prospected') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                         </div>
@@ -333,6 +339,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter program terakhir" name="last_program" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Last Program Donasi</option>
+                                    @foreach($campaigns as $camp)
+                                        <option value="{{ $camp->id }}" {{ (string) request('last_program') === (string) $camp->id ? 'selected' : '' }}>{{ $camp->title }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="md:col-span-1 lg:col-span-3 flex items-center gap-2 min-w-0">
@@ -340,6 +349,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter respon terakhir" name="last_response" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Last Respon</option>
+                                    @foreach($prospectResponses as $pr)
+                                        <option value="{{ $pr->id }}" {{ (string) request('last_response') === (string) $pr->id ? 'selected' : '' }}>{{ $pr->name }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                         </div>
@@ -358,6 +370,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter via bayar terakhir" name="last_via_bayar" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Last Via Bayar</option>
+                                    @foreach($paymentVias as $pv)
+                                        <option value="{{ $pv->id }}" {{ (string) request('last_via_bayar') === (string) $pv->id ? 'selected' : '' }}>{{ $pv->name }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="md:col-span-1 lg:col-span-3 flex items-center gap-2 min-w-0">
@@ -366,7 +381,7 @@
                                 <select aria-label="Filter media prospek terakhir" name="last_prospect_media" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Last Media</option>
                                     @foreach($prospectMedia as $pm)
-                                        <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                                        <option value="{{ $pm->id }}" {{ (string) request('last_prospect_media') === (string) $pm->id ? 'selected' : '' }}>{{ $pm->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -379,8 +394,8 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter kepemilikan nomor HP" name="has_phone" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="Ya" {{ request('has_phone') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('has_phone') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                             <div class="lg:col-span-4 flex items-center gap-2 min-w-0">
@@ -388,8 +403,8 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter kepemilikan email" name="has_email" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="Ya" {{ request('has_email') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('has_email') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                             <div class="lg:col-span-4 flex items-center gap-2 min-w-0">
@@ -406,6 +421,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter PIC prospek" name="pic_prospect" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">PIC Prospek</option>
+                                    @foreach($picUsers as $pu)
+                                        <option value="{{ $pu->id }}" {{ (string) request('pic_prospect') === (string) $pu->id ? 'selected' : '' }}>{{ $pu->name }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="lg:col-span-4 flex items-center gap-2 min-w-0">
@@ -417,8 +435,9 @@
                                 <span class="w-28 shrink-0 text-xs font-semibold whitespace-nowrap">Aktif</span>
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter status aktif" name="is_active" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
-                                    <option value="Ya">Ya</option>
-                                    <option value="Tidak">Tidak</option>
+                                    <option value="All">All</option>
+                                    <option value="Ya" {{ request('is_active') === 'Ya' ? 'selected' : '' }}>Ya</option>
+                                    <option value="Tidak" {{ request('is_active') === 'Tidak' ? 'selected' : '' }}>Tidak</option>
                                 </select>
                             </div>
                         </div>
@@ -431,7 +450,7 @@
                                 <select aria-label="Filter kantor layanan" name="office_id" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="">Pilih Kantor Layanan</option>
                                     @foreach($offices as $ofc)
-                                        <option value="{{ $ofc->id }}">{{ $ofc->name }}</option>
+                                        <option value="{{ $ofc->id }}" {{ (string) request('office_id') === (string) $ofc->id ? 'selected' : '' }}>{{ $ofc->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -440,6 +459,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter kategori" name="category" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
+                                    @foreach($programGroups as $pg)
+                                        <option value="{{ $pg->id }}" {{ (string) request('category') === (string) $pg->id ? 'selected' : '' }}>{{ $pg->name }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="lg:col-span-4 flex items-center gap-2 min-w-0">
@@ -468,13 +490,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter RFM 90 hari" name="rfm_last_90" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
-                                    <option value="Champions">Champions</option>
-                                    <option value="Loyal Donors">Loyal Donors</option>
-                                    <option value="Potential Loyalist">Potential Loyalist</option>
-                                    <option value="Recent Donors">Recent Donors</option>
-                                    <option value="At Risk">At Risk</option>
-                                    <option value="Hibernating">Hibernating</option>
-                                    <option value="Lost">Lost</option>
+                                    @foreach(['Champions', 'Loyal Donors', 'Potential Loyalist', 'Recent Donors', 'At Risk', 'Hibernating', 'Lost'] as $segOpt)
+                                        <option value="{{ $segOpt }}" {{ request('rfm_last_90') === $segOpt ? 'selected' : '' }}>{{ $segOpt }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="md:col-span-1 lg:col-span-3 flex items-center gap-2 min-w-0">
@@ -482,13 +500,9 @@
                                 <span class="shrink-0 text-slate-600 font-bold">:</span>
                                 <select aria-label="Filter RFM sepanjang waktu" name="rfm_alltime" class="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                                     <option value="All">All</option>
-                                    <option value="Champions">Champions</option>
-                                    <option value="Loyal Donors">Loyal Donors</option>
-                                    <option value="Potential Loyalist">Potential Loyalist</option>
-                                    <option value="Recent Donors">Recent Donors</option>
-                                    <option value="At Risk">At Risk</option>
-                                    <option value="Hibernating">Hibernating</option>
-                                    <option value="Lost">Lost</option>
+                                    @foreach(['Champions', 'Loyal Donors', 'Potential Loyalist', 'Recent Donors', 'At Risk', 'Hibernating', 'Lost'] as $segOpt)
+                                        <option value="{{ $segOpt }}" {{ request('rfm_alltime') === $segOpt ? 'selected' : '' }}>{{ $segOpt }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                         </div>
@@ -721,7 +735,9 @@
                                     <td class="py-3.5 px-4 text-slate-600">
                                         {{ $donor->lastProspectMedia ? $donor->lastProspectMedia->name : '-' }}
                                     </td>
-                                    <td class="py-3.5 px-4 text-slate-600">-</td>
+                                    <td class="py-3.5 px-4 text-slate-600">
+                                        {{ $donor->latestConvertedProspect && $donor->latestConvertedProspect->masterResponse ? $donor->latestConvertedProspect->masterResponse->name : '-' }}
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>

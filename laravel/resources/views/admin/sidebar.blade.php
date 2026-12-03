@@ -317,6 +317,7 @@
     @endif
 
     <!-- 4.5. SISTEM DATA HARPA GROUP (Alur A - F) -->
+    @if(Auth::user()->canAccessMenu('harpa'))
     <div x-data="{ isOpen: {{ str_starts_with($active, 'harpa_') ? 'true' : 'false' }} }" class="border-t border-slate-200">
         <button type="button" @click="isOpen = !isOpen" :aria-expanded="isOpen ? 'true' : 'false'" :class="isOpen ? 'bg-[#063f5c] text-white' : 'bg-white text-slate-800 hover:bg-slate-50 hover:text-[#063f5c]'" class="{{ $groupBtnBase }}">
             <span class="text-xs font-black uppercase tracking-wider flex items-center gap-2">
@@ -382,6 +383,7 @@
             </a>
         </div>
     </div>
+    @endif
 
     <!-- 4.6. MARKETING & META ADS GROUP -->
     @if(Auth::user()->canAccessMenu('marketing_dashboard') || Auth::user()->canAccessMenu('marketing_input'))

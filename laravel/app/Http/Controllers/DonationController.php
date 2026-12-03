@@ -48,16 +48,19 @@ class DonationController extends Controller
     public function receipt($id)
     {
         $donation = Donation::with(['campaign', 'paymentVia'])->findOrFail($id);
+        $this->authorizeDonationAccess($donation);
+
         return view('donations.receipt', compact('donation'));
     }
 
     public function uploadProof(Request $request, $id)
     {
+        $donation = Donation::findOrFail($id);
+        $this->authorizeDonationAccess($donation);
+
         $request->validate([
             'proof_image' => 'required|image|max:4096',
         ]);
-
-        $donation = Donation::findOrFail($id);
 
         if ($request->hasFile('proof_image')) {
             $path = $request->file('proof_image')->store('proofs', 'public');
@@ -67,5 +70,13 @@ class DonationController extends Controller
         }
 
         return redirect()->back()->with('success', 'Bukti transfer berhasil diunggah. Menunggu verifikasi admin.');
+    }
+
+    private function authorizeDonationAccess(Donation $donation): void
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->hasAdminAccess() && (int) $donation->user_id !== (int) $user->id)) {
+            abort(403, 'Akses ditolak: Anda tidak berhak mengakses transaksi donasi ini.');
+        }
     }
 }
