@@ -3972,17 +3972,42 @@ class AdminController extends Controller
 
     /**
      * Sinkronkan data donatur dan transaksi dari Sistem Data Harpa ke List Donatur.
+     * Mendukung mode bertahap (AJAX chunk) agar bebas 504 timeout maupun akses langsung.
      */
     public function syncHarpaDonors(Request $request)
     {
         try {
             $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
             $dataEngine->ensureNormalizedSchema();
+
+            if ($request->boolean('ajax') || $request->expectsJson()) {
+                $stage = (string) $request->input('stage', 'tx');
+                if (!in_array($stage, ['tx', 'donors'], true)) {
+                    $stage = 'tx';
+                }
+                $offset = max(0, (int) $request->input('offset', 0));
+                $res = $dataEngine->syncHarpaWebChunk($stage, $offset, 1500);
+
+                if (!empty($res['done'])) {
+                    $totalDonors = (int) $request->input('acc_donors', 0) + (int) ($res['synced_donors'] ?? 0);
+                    $totalDonations = (int) $request->input('acc_donations', 0) + (int) ($res['synced_donations'] ?? 0);
+                    session()->flash('success', "Sinkronisasi selesai! {$totalDonors} donatur dan {$totalDonations} transaksi dari Sistem Data Harpa berhasil dihubungkan ke List Donatur.");
+                }
+
+                return response()->json($res);
+            }
+
             $res = $dataEngine->syncAllHarpaToWeb();
 
             return redirect()->route('admin.donors_list')->with('success', "Sinkronisasi berhasil! {$res['synced_donors']} donatur dan {$res['synced_donations']} transaksi dari Sistem Data Harpa berhasil dihubungkan ke List Donatur.");
         } catch (\Throwable $e) {
             \Log::error('Error syncHarpaDonors: ' . $e->getMessage());
+            if ($request->boolean('ajax') || $request->expectsJson()) {
+                return response()->json([
+                    'status'  => 'ERROR',
+                    'message' => 'Gagal menyinkronkan data: ' . $e->getMessage(),
+                ], 500);
+            }
             return redirect()->route('admin.donors_list')->with('error', 'Gagal menyinkronkan data: ' . $e->getMessage());
         }
     }
