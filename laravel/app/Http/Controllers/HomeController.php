@@ -43,14 +43,14 @@ class HomeController extends Controller
 
     public function submitContact(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
             'subject' => 'required|string|max:255',
             'message' => 'required|string',
         ]);
 
-        ContactMessage::create($request->all());
+        ContactMessage::create($validated);
 
         return redirect()->back()->with('success', 'Pesan Anda berhasil dikirim. Terima kasih!');
     }
@@ -62,7 +62,7 @@ class HomeController extends Controller
 
     public function submitVolunteer(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
             'phone' => 'required|string|max:20',
@@ -71,7 +71,7 @@ class HomeController extends Controller
             'reason' => 'required|string',
         ]);
 
-        Volunteer::create($request->all());
+        Volunteer::create($validated);
 
         return redirect()->back()->with('success', 'Pendaftaran relawan berhasil dikirim. Kami akan menghubungi Anda segera!');
     }

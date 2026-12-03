@@ -32,6 +32,13 @@ class CampaignController extends Controller
             $q->latest();
         }])->findOrFail($id);
 
+        if ($campaign->status !== 'approved') {
+            $user = Auth::user();
+            if (!$user || (!$user->hasAdminAccess() && (int) $campaign->author_id !== (int) $user->id)) {
+                abort(404);
+            }
+        }
+
         $percent = $campaign->target_amount > 0 ? min(100, ($campaign->current_amount / $campaign->target_amount) * 100) : 0;
 
         return view('campaigns.show', compact('campaign', 'percent'));

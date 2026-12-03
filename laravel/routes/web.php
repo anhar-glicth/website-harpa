@@ -15,12 +15,12 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/about', [HomeController::class, 'about'])->name('about');
 Route::get('/contact', [HomeController::class, 'contact'])->name('contact');
-Route::post('/contact', [HomeController::class, 'submitContact']);
+Route::post('/contact', [HomeController::class, 'submitContact'])->middleware('throttle:10,1');
 Route::get('/news', [HomeController::class, 'news'])->name('news');
 Route::get('/news/{id}', [HomeController::class, 'newsDetail'])->name('news.detail');
 Route::get('/volunteer', [HomeController::class, 'volunteer'])->name('volunteer');
-Route::post('/volunteer', [HomeController::class, 'submitVolunteer']);
-Route::post('/newsletter', [HomeController::class, 'submitNewsletter'])->name('newsletter');
+Route::post('/volunteer', [HomeController::class, 'submitVolunteer'])->middleware('throttle:10,1');
+Route::post('/newsletter', [HomeController::class, 'submitNewsletter'])->middleware('throttle:10,1')->name('newsletter');
 
 Route::get('/campaigns', [CampaignController::class, 'index'])->name('campaigns.index');
 Route::get('/campaigns/{id}', [CampaignController::class, 'show'])->name('campaigns.show');
