@@ -3300,12 +3300,15 @@ class AdminController extends Controller
         // Simple Search
         if ($request->filled('search')) {
             $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $hasDonorId = \Illuminate\Support\Facades\Schema::hasColumn('users', 'donor_id');
+            $query->where(function($q) use ($search, $hasDonorId) {
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('id', 'like', "%{$search}%")
-                  ->orWhere('donor_id', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('phone', 'like', "%{$search}%");
+                if ($hasDonorId) {
+                    $q->orWhere('donor_id', 'like', "%{$search}%");
+                }
             });
         }
 
@@ -3488,6 +3491,7 @@ class AdminController extends Controller
 
     public function donorsList(Request $request)
     {
+        app(\App\Services\Harpa\HarpaDataEngineService::class)->ensureNormalizedSchema();
         $query = $this->buildDonorsQuery($request);
 
         $donors = $query->latest()->paginate(10)->withQueryString();
@@ -3973,6 +3977,7 @@ class AdminController extends Controller
     {
         try {
             $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
+            $dataEngine->ensureNormalizedSchema();
             $res = $dataEngine->syncAllHarpaToWeb();
 
             return redirect()->route('admin.donors_list')->with('success', "Sinkronisasi berhasil! {$res['synced_donors']} donatur dan {$res['synced_donations']} transaksi dari Sistem Data Harpa berhasil dihubungkan ke List Donatur.");
@@ -4185,6 +4190,7 @@ class AdminController extends Controller
 
     public function transactionsList(Request $request)
     {
+        app(\App\Services\Harpa\HarpaDataEngineService::class)->ensureNormalizedSchema();
         $query = $this->buildTransactionsQuery($request);
 
         $totalQuantity   = (clone $query)->count();

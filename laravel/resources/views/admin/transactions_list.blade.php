@@ -550,13 +550,7 @@
                                     <td class="py-3.5 px-4 text-slate-600 font-medium">{{ $trx->donorChannel ? $trx->donorChannel->name : ($trx->source ?: 'Web') }}</td>
                                     <td class="py-3.5 px-4 text-slate-800">{{ $trx->campaign && $trx->campaign->group ? $trx->campaign->group->name : ($trx->campaign ? $trx->campaign->category : '-') }}</td>
                                     <td class="py-3.5 px-4 text-slate-900 font-medium">{{ $trx->campaign ? $trx->campaign->title : '-' }}</td>
-                                    <td class="py-3.5 px-4 text-center font-mono font-bold text-slate-900">1</td>
-                                    <td class="py-3.5 px-4 text-right font-black text-slate-900 font-mono">Rp {{ number_format($trx->amount ?: 0, 0, ',', '.') }}</td>
-                                    <td class="py-3.5 px-4 text-slate-700">{{ $trx->payment_method ?: ($trx->paymentVia ? $trx->paymentVia->name : '-') }}</td>
-                                    <td class="py-3.5 px-4 text-slate-600">{{ $trx->picUser ? $trx->picUser->name : ($trx->pic ?: '-') }}</td>
-                                    <td class="py-3.5 px-4 text-slate-600">{{ $trx->source ?: ($trx->donorChannel ? $trx->donorChannel->name : 'Web') }}</td>
-                                    <td class="py-3.5 px-4 font-mono text-slate-600">{{ $trx->receipt_no ?: ($trx->transaction_id ?: $trx->id) }}</td>
-                                    <td class="py-3.5 px-4 text-center">
+Gagal menyinkronkan data: SQLSTATE[HY000]: General error: 1 table users has no column named donor_id (Connection: sqlite, Database: /home/u290212134/domains/harapanpalestina.com/public_html/laravel/database/database.sqlite, SQL: insert into "users" ("name", "phone", "email", "password", "role", "donor_id", "segment", "source_info", "updated_at", "created_at") values (Muhammad Anhar Solihin, 6287816431029, muhammadanharsolihin@gmail.com, $2y$12$g3fjR/R/fHkksstqnNX.xu9AnQgDMVLkjkJtGyFnU/vTgHpqEKeom, user, DNR000001, Recent Donors, Sistem Data Harpa (Input Manual (WA)), 2026-12-03 09:22:24, 2026-12-03 09:22:24))                         <td class="py-3.5 px-4 text-center">
                                         <a href="{{ $trx->publicReceiptUrl() }}" target="_blank" class="inline-flex items-center gap-1 text-[#063f5c] hover:underline font-bold text-xs" @click.stop title="Lihat Kwitansi Digital">
                                             <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i> Lihat
                                         </a>

@@ -20,12 +20,41 @@ use App\Models\Harpa\RefPerkenalanTerkirim;
 use App\Models\Harpa\TransaksiDonasi;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class HarpaDataEngineService
 {
+    /**
+     * Pastikan migrasi normalisasi relasi (donor_id, payment_via_id, dll.) sudah terpasang
+     * meski kode baru dideploy sebelum /admin/system-migrate dijalankan manual di server live.
+     */
+    public function ensureNormalizedSchema(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+
+        if (
+            !Schema::hasColumn('users', 'donor_id') ||
+            !Schema::hasColumn('transaksi_donasi', 'payment_via_id') ||
+            !Schema::hasColumn('donations', 'donor_channel_id') ||
+            !Schema::hasColumn('donations', 'pic_user_id') ||
+            !Schema::hasColumn('marketing_ads_data', 'program_id')
+        ) {
+            try {
+                Artisan::call('migrate', ['--force' => true]);
+            } catch (\Throwable $e) {
+                Log::warning('Auto-migrate schema check: ' . $e->getMessage());
+            }
+        }
+    }
+
     public function isRealDonaturId(?string $donaturId): bool
     {
         return !empty($donaturId) && !in_array($donaturId, ['TANPA-NOMOR', 'DNR-ERR'], true);
@@ -574,6 +603,8 @@ class HarpaDataEngineService
         string $todayStr,
         string $timeStr
     ): void {
+        $this->ensureNormalizedSchema();
+        $hasTxPayViaCol = Schema::hasColumn('transaksi_donasi', 'payment_via_id');
         $txPrefix = $source . '-';
         $rawInserts = [];
         $transaksiInserts = [];
@@ -621,7 +652,7 @@ class HarpaDataEngineService
             $txTime = $p['jam'] ?: $timeStr;
             $paymentViaId = $this->resolvePaymentViaId($p['via_bayar'] ?? null, $paymentVias);
 
-            $transaksiInserts[] = [
+            $txRow = [
                 'donasi_id'          => $donasiId,
                 'donatur_id'         => $finalDonaturId,
                 'no_hp_input'        => $p['no_hp_clean'],
@@ -633,7 +664,6 @@ class HarpaDataEngineService
                 'kode_unik'          => $p['kode_unik'],
                 'total'              => $p['total'],
                 'via_bayar'          => $p['via_bayar'],
-                'payment_via_id'     => $paymentViaId,
                 'status_bayar'       => $p['status_bayar'],
                 'channel_donasi'     => $p['channel_donasi'],
                 'channel_konversi'   => $p['channel_konversi'],
@@ -644,6 +674,10 @@ class HarpaDataEngineService
                 'created_at'         => $nowStr,
                 'updated_at'         => $nowStr,
             ];
+            if ($hasTxPayViaCol) {
+                $txRow['payment_via_id'] = $paymentViaId;
+            }
+            $transaksiInserts[] = $txRow;
 
             $webSyncRows[] = [
                 'name'           => $p['nama'],
@@ -2054,6 +2088,10 @@ class HarpaDataEngineService
      */
     public function syncFromWebDonations(): int
     {
+        $this->ensureNormalizedSchema();
+        $hasDonorIdCol = Schema::hasColumn('users', 'donor_id');
+        $hasTxPayViaCol = Schema::hasColumn('transaksi_donasi', 'payment_via_id');
+
         $webDonations = \App\Models\Donation::with('user')
             ->whereIn('payment_status', ['Success', 'success', 'verified', 'paid'])
             ->get();
@@ -2110,14 +2148,14 @@ class HarpaDataEngineService
                 }
             }
 
-            if ($d->user && empty($d->user->donor_id) && $this->isRealDonaturId($donatur->donatur_id)) {
+            if ($hasDonorIdCol && $d->user && empty($d->user->donor_id) && $this->isRealDonaturId($donatur->donatur_id)) {
                 $d->user->update(['donor_id' => $donatur->donatur_id]);
             }
 
             $viaText = $d->bank ?: ($d->payment_method ?: 'TRANSFER');
             $paymentViaId = $d->payment_via_id ?: $this->resolvePaymentViaId($viaText, $paymentVias);
 
-            TransaksiDonasi::create([
+            $txData = [
                 'donasi_id'          => $invId,
                 'donatur_id'         => $donatur->donatur_id,
                 'no_hp_input'        => $cleanPhone,
@@ -2129,10 +2167,13 @@ class HarpaDataEngineService
                 'kode_unik'          => 0,
                 'total'              => (float)$d->amount,
                 'via_bayar'          => $viaText,
-                'payment_via_id'     => $paymentViaId,
                 'status_bayar'       => 'success',
                 'sumber_data'        => $d->source ?: 'WEB',
-            ]);
+            ];
+            if ($hasTxPayViaCol) {
+                $txData['payment_via_id'] = $paymentViaId;
+            }
+            TransaksiDonasi::create($txData);
 
             $synced++;
         }
@@ -2471,6 +2512,10 @@ class HarpaDataEngineService
             return;
         }
 
+        $this->ensureNormalizedSchema();
+        $hasDonorIdCol = Schema::hasColumn('users', 'donor_id');
+        $hasDonPayViaCol = Schema::hasColumn('donations', 'payment_via_id');
+
         DB::disableQueryLog();
         $now = now();
         $nowStr = $now->toDateTimeString();
@@ -2481,7 +2526,8 @@ class HarpaDataEngineService
         // Preload semua user donatur secara ringan (stdClass, hemat RAM untuk 50k+ baris)
         $usersByPhone = [];
         $usersByEmail = [];
-        foreach (DB::table('users')->select('id', 'name', 'phone', 'email', 'donor_id')->where('role', 'user')->get() as $u) {
+        $userSelectCols = $hasDonorIdCol ? ['id', 'name', 'phone', 'email', 'donor_id'] : ['id', 'name', 'phone', 'email'];
+        foreach (DB::table('users')->select($userSelectCols)->where('role', 'user')->get() as $u) {
             if (!empty($u->phone)) {
                 $usersByPhone[$u->phone] = $u;
                 if (str_starts_with($u->phone, '62')) {
@@ -2561,7 +2607,7 @@ class HarpaDataEngineService
                         $takenEmails[$cleanEmail] = true;
                         $usersByEmail[$cleanEmail] = $user;
                     }
-                    if (empty($user->donor_id) && $this->isRealDonaturId($row['donatur_id'] ?? null)) {
+                    if ($hasDonorIdCol && empty($user->donor_id) && $this->isRealDonaturId($row['donatur_id'] ?? null)) {
                         $user->donor_id = $row['donatur_id'];
                         $updates['donor_id'] = $row['donatur_id'];
                     }
@@ -2585,18 +2631,21 @@ class HarpaDataEngineService
 
                         $createdAt = !empty($row['tanggal']) ? ($row['tanggal'] . ' 00:00:00') : $nowStr;
 
-                        $pendingNewUsers[$pendingKey] = [
+                        $newUserPayload = [
                             'name'        => $cleanName,
                             'phone'       => $cleanPhone ?: null,
                             'email'       => $safeEmail,
                             'password'    => $placeholderHash,
                             'role'        => 'user',
-                            'donor_id'    => $this->isRealDonaturId($row['donatur_id'] ?? null) ? $row['donatur_id'] : null,
                             'segment'     => 'Recent Donors',
                             'source_info' => 'Sistem Data Harpa (' . ($row['source'] ?? 'HARPA') . ')',
                             'created_at'  => $createdAt,
                             'updated_at'  => $nowStr,
                         ];
+                        if ($hasDonorIdCol) {
+                            $newUserPayload['donor_id'] = $this->isRealDonaturId($row['donatur_id'] ?? null) ? $row['donatur_id'] : null;
+                        }
+                        $pendingNewUsers[$pendingKey] = $newUserPayload;
                     }
                     $pendingEmail = $pendingNewUsers[$pendingKey]['email'];
                     $resolvedName = $pendingNewUsers[$pendingKey]['name'];
@@ -2630,7 +2679,7 @@ class HarpaDataEngineService
                 }
                 $insertedEmails = array_column($newUserValues, 'email');
                 foreach (array_chunk($insertedEmails, 500) as $emailChunk) {
-                    foreach (DB::table('users')->select('id', 'name', 'phone', 'email', 'donor_id')->whereIn('email', $emailChunk)->get() as $nu) {
+                    foreach (DB::table('users')->select($userSelectCols)->whereIn('email', $emailChunk)->get() as $nu) {
                         $emLower = strtolower($nu->email);
                         $newUserIdsByEmail[$emLower] = $nu->id;
                         $usersByEmail[$emLower] = $nu;
@@ -2727,6 +2776,9 @@ class HarpaDataEngineService
         ?string $donaturId = null,
         ?int $paymentViaId = null
     ): array {
+        $this->ensureNormalizedSchema();
+        $hasDonorIdCol = Schema::hasColumn('users', 'donor_id');
+
         // 1. Bersihkan & Normalisasi Nomor HP
         $cleanPhone = null;
         if (!empty($phone)) {
@@ -2771,17 +2823,20 @@ class HarpaDataEngineService
                 }
             }
 
-            $user = User::create([
+            $newUserAttrs = [
                 'name'        => $cleanName,
                 'phone'       => $cleanPhone ?: null,
                 'email'       => $safeEmail,
                 'password'    => bcrypt(Str::random(16)),
                 'role'        => 'user',
-                'donor_id'    => $this->isRealDonaturId($donaturId) ? $donaturId : null,
                 'segment'     => 'Recent Donors',
                 'source_info' => 'Sistem Data Harpa (' . $source . ')',
                 'created_at'  => $tanggal ? Carbon::parse($tanggal) : now(),
-            ]);
+            ];
+            if ($hasDonorIdCol) {
+                $newUserAttrs['donor_id'] = $this->isRealDonaturId($donaturId) ? $donaturId : null;
+            }
+            $user = User::create($newUserAttrs);
         } else {
             // Update nama jika sebelumnya 'Donatur' atau kosong
             if ((empty($user->name) || $user->name === 'Donatur') && $cleanName !== 'Donatur') {
@@ -2793,7 +2848,7 @@ class HarpaDataEngineService
             if (empty($user->email) && $cleanEmail) {
                 $user->email = $cleanEmail;
             }
-            if (empty($user->donor_id) && $this->isRealDonaturId($donaturId)) {
+            if ($hasDonorIdCol && empty($user->donor_id) && $this->isRealDonaturId($donaturId)) {
                 $user->donor_id = $donaturId;
             }
             $user->save();
@@ -2848,6 +2903,7 @@ class HarpaDataEngineService
      */
     public function syncAllHarpaToWeb(): array
     {
+        $this->ensureNormalizedSchema();
         $donations = TransaksiDonasi::with('donatur')->get();
         $syncedDonors = 0;
         $syncedDonations = 0;
