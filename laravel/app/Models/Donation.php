@@ -11,6 +11,8 @@ class Donation extends Model
         'user_id',
         'worker_id',
         'payment_via_id',
+        'donor_channel_id',
+        'pic_user_id',
         'transaction_id',
         'donor_name',
         'donor_phone',
@@ -51,5 +53,15 @@ class Donation extends Model
     public function paymentVia()
     {
         return $this->belongsTo(PaymentVia::class, 'payment_via_id');
+    }
+
+    public function donorChannel()
+    {
+        return $this->belongsTo(DonorChannel::class, 'donor_channel_id');
+    }
+
+    public function picUser()
+    {
+        return $this->belongsTo(User::class, 'pic_user_id');
     }
 }

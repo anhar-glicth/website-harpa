@@ -4,6 +4,7 @@ namespace App\Models\Harpa;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
 class MasterDonatur extends Model
@@ -64,6 +65,14 @@ class MasterDonatur extends Model
     {
         return $this->hasMany(TransaksiDonasi::class, 'donatur_id', 'donatur_id')
             ->where('status_bayar', 'success');
+    }
+
+    /**
+     * Relasi ke akun User portal web jika donatur sudah terhubung.
+     */
+    public function webUser(): HasOne
+    {
+        return $this->hasOne(\App\Models\User::class, 'donor_id', 'donatur_id');
     }
 
     /**

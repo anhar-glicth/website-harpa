@@ -22,4 +22,9 @@ class Program extends Model
     {
         return $this->hasMany(Distribution::class, 'program_id');
     }
+
+    public function marketingAds()
+    {
+        return $this->hasMany(MarketingAdsData::class, 'program_id');
+    }
 }

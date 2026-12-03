@@ -405,7 +405,7 @@ class DatabaseSeeder extends Seeder
 
         // 12. Distributions with GPS Coordinates for Leaflet map
         \App\Models\Distribution::create([
-            'program_id' => $campaign->id,
+            'campaign_id' => $campaign->id,
             'worker_id' => $staff->id,
             'title' => 'Distribusi Mushaf Al-Quran NTT',
             'description' => 'Penyaluran 200 mushaf Al-Quran ke Pondok Pesantren Al-Hidayah di Kupang, NTT.',
@@ -421,7 +421,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         \App\Models\Distribution::create([
-            'program_id' => $campaign->id,
+            'campaign_id' => $campaign->id,
             'worker_id' => $staff->id,
             'title' => 'Bantuan Pangan Dhuafa Bandung',
             'description' => 'Penyaluran paket sembako untuk 50 keluarga prasejahtera di Cicadas, Bandung.',

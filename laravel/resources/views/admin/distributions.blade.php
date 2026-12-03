@@ -13,6 +13,7 @@
         id: null,
         distribution_code: '',
         program_id: '',
+        campaign_id: '',
         recipient_name: '',
         pic_name: '',
         pic_phone: '',
@@ -31,6 +32,7 @@
             id: item.id,
             distribution_code: item.distribution_code ?? ('DIS-' + item.id),
             program_id: item.program_id ?? '',
+            campaign_id: item.campaign_id ?? '',
             recipient_name: item.recipient_name ?? '',
             pic_name: item.pic_name ?? item.recipient_name ?? '',
             pic_phone: item.pic_phone ?? '',
@@ -362,6 +364,15 @@
                         </select>
                     </div>
                 </div>
+                <div>
+                    <label for="add_dist_campaign" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Kampanye Terkait <span class="text-slate-600 font-normal lowercase">(opsional)</span></label>
+                    <select id="add_dist_campaign" name="campaign_id" class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800">
+                        <option value="">-- Tidak Terhubung ke Kampanye --</option>
+                        @foreach($campaigns as $camp)
+                            <option value="{{ $camp->id }}">{{ $camp->title }}</option>
+                        @endforeach
+                    </select>
+                </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -503,6 +514,15 @@
                             @endforeach
                         </select>
                     </div>
+                </div>
+                <div>
+                    <label for="edit_dist_campaign" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Kampanye Terkait <span class="text-slate-600 font-normal lowercase">(opsional)</span></label>
+                    <select id="edit_dist_campaign" name="campaign_id" x-model="editData.campaign_id" class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800">
+                        <option value="">-- Tidak Terhubung ke Kampanye --</option>
+                        @foreach($campaigns as $camp)
+                            <option value="{{ $camp->id }}">{{ $camp->title }}</option>
+                        @endforeach
+                    </select>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

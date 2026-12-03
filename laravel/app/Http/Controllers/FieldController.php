@@ -344,7 +344,7 @@ class FieldController extends Controller
         $data = [
             'distribution_code' => 'DIS-' . date('Ym') . '-' . rand(100, 999),
             'worker_id' => Auth::id(),
-            'program_id' => $request->campaign_id,
+            'campaign_id' => $request->campaign_id,
             'title' => $request->title,
             'description' => $request->description,
             'latitude' => $request->latitude,

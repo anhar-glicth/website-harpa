@@ -31,6 +31,7 @@ class User extends Authenticatable
         'office_id',
         'pic_prospect_id',
         'last_prospect_media_id',
+        'donor_id',
         'segment',
         'rfm_alltime',
         'prospect_date',
@@ -240,6 +241,11 @@ class User extends Authenticatable
     public function lastProspectMedia()
     {
         return $this->belongsTo(ProspectMedia::class, 'last_prospect_media_id');
+    }
+
+    public function masterDonatur()
+    {
+        return $this->belongsTo(\App\Models\Harpa\MasterDonatur::class, 'donor_id', 'donatur_id');
     }
 
     public function campaigns()

@@ -807,6 +807,9 @@ class AdminController extends Controller
         if (empty($request->program_id)) {
             $request->merge(['program_id' => null]);
         }
+        if (empty($request->campaign_id)) {
+            $request->merge(['campaign_id' => null]);
+        }
 
         $name = $request->input('pic_name') ?: $request->input('recipient_name');
         if ($name) {
@@ -819,6 +822,7 @@ class AdminController extends Controller
         $request->validate([
             'distribution_code' => 'nullable|string|max:50',
             'program_id'        => 'nullable|exists:programs,id',
+            'campaign_id'       => 'nullable|exists:campaigns,id',
             'recipient_name'    => 'nullable|string|max:255',
             'pic_name'          => 'required|string|max:255',
             'pic_phone'         => 'nullable|string|max:50',
@@ -836,6 +840,7 @@ class AdminController extends Controller
         $data = $request->only([
             'distribution_code',
             'program_id',
+            'campaign_id',
             'recipient_name',
             'pic_name',
             'pic_phone',
@@ -884,6 +889,9 @@ class AdminController extends Controller
         if (empty($request->program_id)) {
             $request->merge(['program_id' => null]);
         }
+        if (empty($request->campaign_id)) {
+            $request->merge(['campaign_id' => null]);
+        }
 
         $name = $request->input('pic_name') ?: $request->input('recipient_name');
         if ($name && !$request->filled('recipient_name')) {
@@ -896,6 +904,7 @@ class AdminController extends Controller
         $request->validate([
             'distribution_code' => 'nullable|string|max:50',
             'program_id'        => 'nullable|exists:programs,id',
+            'campaign_id'       => 'nullable|exists:campaigns,id',
             'recipient_name'    => 'nullable|string|max:255',
             'pic_name'          => 'required|string|max:255',
             'pic_phone'         => 'nullable|string|max:50',
@@ -913,6 +922,7 @@ class AdminController extends Controller
         $data = $request->only([
             'distribution_code',
             'program_id',
+            'campaign_id',
             'recipient_name',
             'pic_name',
             'pic_phone',
@@ -937,6 +947,9 @@ class AdminController extends Controller
         }
         if (empty($data['program_id'])) {
             $data['program_id'] = null;
+        }
+        if (empty($data['campaign_id'])) {
+            $data['campaign_id'] = null;
         }
         $data['pm_count'] = ($data['pm_count'] ?? '') !== '' ? (int) $data['pm_count'] : ($dis->pm_count ?? 1);
         $data['status'] = !empty($data['status']) ? $data['status'] : ($dis->status ?: 'Tersalur');
@@ -3262,17 +3275,19 @@ class AdminController extends Controller
 
     // Transaction Management Modules
 
-    private function buildDonorsQuery(Request $request)
+    private function buildDonorsQuery(Request $request, bool $withRelations = true)
     {
-        $query = User::where('role', 'user')
-            ->with(['office', 'latestDonation.campaign', 'latestDonation.paymentVia'])
-            ->withCount('donations')
-            ->withCount(['donations as success_donations_count' => function ($q) {
-                $q->where('payment_status', 'Success');
-            }])
-            ->withSum(['donations' => function($q) {
-                $q->where('payment_status', 'Success');
-            }], 'amount');
+        $query = User::where('role', 'user');
+        if ($withRelations) {
+            $query->with(['office', 'latestDonation.campaign', 'latestDonation.paymentVia'])
+                ->withCount('donations')
+                ->withCount(['donations as success_donations_count' => function ($q) {
+                    $q->where('payment_status', 'Success');
+                }])
+                ->withSum(['donations' => function($q) {
+                    $q->where('payment_status', 'Success');
+                }], 'amount');
+        }
 
         // Simple Search
         if ($request->filled('search')) {
@@ -3317,6 +3332,15 @@ class AdminController extends Controller
         }
         if ($request->filled('rfm_alltime') && $request->rfm_alltime !== 'All') {
             $query->where('rfm_alltime', $request->rfm_alltime);
+        }
+        if ($request->filled('source_info')) {
+            $query->where('source_info', 'like', "%{$request->source_info}%");
+        }
+        if ($request->filled('start_insert_date')) {
+            $query->whereDate('created_at', '>=', $request->start_insert_date);
+        }
+        if ($request->filled('end_insert_date')) {
+            $query->whereDate('created_at', '<=', $request->end_insert_date);
         }
         if ($request->filled('badge') && $request->badge !== 'All') {
             DonorBadge::applyFilterToDonorsQuery($query, $request->badge);
@@ -3461,6 +3485,118 @@ class AdminController extends Controller
         $donor->delete();
 
         return redirect()->back()->with('success', 'Data Donatur berhasil dihapus.');
+    }
+
+    /**
+     * Hapus data donatur secara massal (terpilih atau sesuai filter), khusus Super Admin.
+     */
+    public function bulkDeleteDonors(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user || !$user->isAdmin()) {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Akses ditolak: Hanya Super Admin yang berhak menghapus donatur secara massal.',
+            ], 403);
+        }
+
+        $request->validate([
+            'mode'         => 'required|in:selected,filtered',
+            'ids'          => 'nullable|array',
+            'ids.*'        => 'integer|min:1',
+            'confirm_text' => 'nullable|string',
+        ]);
+
+        @set_time_limit(180);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
+        $mode = $request->input('mode');
+
+        try {
+            if ($mode === 'selected') {
+                $ids = array_values(array_unique(array_filter(array_map('intval', $request->input('ids', [])))));
+                if (empty($ids)) {
+                    return response()->json([
+                        'status'  => 'ERROR',
+                        'message' => 'Pilih minimal 1 donatur untuk dihapus.',
+                    ], 422);
+                }
+
+                $deletedTotal = 0;
+                DB::beginTransaction();
+                foreach (array_chunk($ids, 500) as $idChunk) {
+                    $deletedTotal += User::where('role', 'user')
+                        ->whereIn('id', $idChunk)
+                        ->delete();
+                }
+                DB::commit();
+
+                $msg = "Berhasil menghapus {$deletedTotal} data donatur terpilih secara massal.";
+                session()->flash('success', $msg);
+
+                return response()->json([
+                    'status'          => 'ALL_DONE',
+                    'done'            => true,
+                    'deleted_now'     => $deletedTotal,
+                    'remaining_count' => 0,
+                    'message'         => $msg,
+                ]);
+            }
+
+            if (strtoupper(trim((string) $request->input('confirm_text'))) !== 'HAPUS') {
+                return response()->json([
+                    'status'  => 'ERROR',
+                    'message' => 'Ketik HAPUS untuk mengonfirmasi penghapusan massal sesuai filter.',
+                ], 422);
+            }
+
+            $baseQuery = $this->buildDonorsQuery($request, false);
+            $chunkIds = (clone $baseQuery)->orderBy('id')->limit(1500)->pluck('id')->all();
+
+            if (empty($chunkIds)) {
+                $msg = 'Seluruh data donatur yang sesuai filter telah berhasil dihapus.';
+                session()->flash('success', $msg);
+                return response()->json([
+                    'status'          => 'ALL_DONE',
+                    'done'            => true,
+                    'deleted_now'     => 0,
+                    'remaining_count' => 0,
+                    'message'         => $msg,
+                ]);
+            }
+
+            DB::beginTransaction();
+            $deletedNow = User::where('role', 'user')
+                ->whereIn('id', $chunkIds)
+                ->delete();
+            DB::commit();
+
+            $remaining = (clone $baseQuery)->count();
+            $isDone = ($remaining === 0);
+            $msg = $isDone
+                ? 'Seluruh data donatur yang sesuai filter telah berhasil dihapus.'
+                : "Menghapus batch {$deletedNow} donatur... Tersisa " . number_format($remaining, 0, ',', '.') . ' data.';
+
+            if ($isDone) {
+                session()->flash('success', 'Berhasil menghapus seluruh data donatur sesuai filter secara massal.');
+            }
+
+            return response()->json([
+                'status'          => $isDone ? 'ALL_DONE' : 'CHUNK_DONE',
+                'done'            => $isDone,
+                'deleted_now'     => $deletedNow,
+                'remaining_count' => $remaining,
+                'message'         => $msg,
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            \Illuminate\Support\Facades\Log::error('Gagal bulk delete donatur: ' . $e->getMessage());
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Gagal menghapus donatur massal: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     public function exportDonors(Request $request)
@@ -3736,7 +3872,7 @@ class AdminController extends Controller
     private function buildTransactionsQuery(Request $request, bool $withRelations = true)
     {
         $query = $withRelations
-            ? Donation::with(['user.office', 'campaign.group', 'paymentVia', 'collector'])
+            ? Donation::with(['user.office', 'campaign.group', 'paymentVia', 'collector', 'donorChannel', 'picUser'])
             : Donation::query();
 
         if ($request->filled('search')) {
@@ -3775,6 +3911,33 @@ class AdminController extends Controller
         }
         if ($request->filled('payment_via_id')) {
             $query->where('payment_via_id', $request->payment_via_id);
+        }
+        if ($request->filled('donor_channel_id')) {
+            $channelId = (int) $request->donor_channel_id;
+            $channel = DonorChannel::find($channelId);
+            $query->where(function ($dq) use ($channelId, $channel) {
+                $dq->where('donor_channel_id', $channelId);
+                if ($channel) {
+                    $dq->orWhere(function ($sq) use ($channel) {
+                        $sq->whereNull('donor_channel_id')
+                           ->where(function ($nq) use ($channel) {
+                               $nq->where('source', $channel->name);
+                               if (!empty($channel->code)) {
+                                   $nq->orWhere('source', $channel->code);
+                               }
+                           });
+                    });
+                }
+            });
+        }
+        if ($request->filled('source_info')) {
+            $sourceInfo = trim((string) $request->source_info);
+            $query->where(function ($sq) use ($sourceInfo) {
+                $sq->where('source', 'like', "%{$sourceInfo}%")
+                   ->orWhereHas('donorChannel', function ($cq) use ($sourceInfo) {
+                       $cq->where('name', 'like', "%{$sourceInfo}%");
+                   });
+            });
         }
         if ($request->filled('min_amount')) {
             $query->where('amount', '>=', $request->min_amount);
@@ -3884,8 +4047,8 @@ class AdminController extends Controller
 
     public function storeTransaction(Request $request)
     {
-        // Auto migrate SEBELUM validasi — pastikan tabel payment_vias dan kolom extended sudah ada
-        if (!\Illuminate\Support\Facades\Schema::hasTable('payment_vias')
+        // Pastikan tabel payment_via dan kolom extended sudah ada
+        if (!\Illuminate\Support\Facades\Schema::hasTable('payment_via')
             || !\Illuminate\Support\Facades\Schema::hasColumn('donations', 'transaction_id')) {
             \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
         }
@@ -3893,9 +4056,11 @@ class AdminController extends Controller
         $request->validate([
             'donor_name'     => 'required|string|max:255',
             'amount'         => 'required|numeric|min:1000',
-            'campaign_id'    => 'required|exists:campaigns,id',
-            'payment_via_id' => 'nullable|exists:payment_via,id',
-            'donation_date'  => 'required|date',
+            'campaign_id'      => 'required|exists:campaigns,id',
+            'payment_via_id'   => 'nullable|exists:payment_via,id',
+            'donor_channel_id' => 'nullable|exists:donor_channels,id',
+            'pic_user_id'      => 'nullable|exists:users,id',
+            'donation_date'    => 'required|date',
             'notes'          => 'nullable|string',
             'donor_phone'    => 'nullable|string|max:50',
             'donor_email'    => 'nullable|email|max:255',
@@ -3933,6 +4098,14 @@ class AdminController extends Controller
             if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'pic')) {
                 $data['pic'] = $request->pic ?: null;
             }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'donor_channel_id')) {
+                $data['donor_channel_id'] = $request->filled('donor_channel_id') ? (int) $request->donor_channel_id : null;
+            }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'pic_user_id')) {
+                $data['pic_user_id'] = $request->filled('pic_user_id') ? (int) $request->pic_user_id : null;
+            }
+
+            $data = $this->syncDonationChannelAndPic($data);
 
             Donation::create($data);
 
@@ -3955,9 +4128,11 @@ class AdminController extends Controller
             'donor_email'    => 'nullable|email|max:255',
             'amount'         => 'required|numeric|min:1000',
             'donation_date'  => 'nullable|date',
-            'campaign_id'    => 'required|exists:campaigns,id',
-            'payment_via_id' => 'nullable|exists:payment_via,id',
-            'payment_status' => 'nullable|in:Pending,Success,Failed',
+            'campaign_id'      => 'required|exists:campaigns,id',
+            'payment_via_id'   => 'nullable|exists:payment_via,id',
+            'donor_channel_id' => 'nullable|exists:donor_channels,id',
+            'pic_user_id'      => 'nullable|exists:users,id',
+            'payment_status'   => 'nullable|in:Pending,Success,Failed',
             'source'         => 'nullable|string|max:100',
             'pic'            => 'nullable|string|max:100',
             'notes'          => 'nullable|string',
@@ -3986,10 +4161,24 @@ class AdminController extends Controller
             }
             if ($request->has('source')) {
                 $updateData['source'] = $request->filled('source') ? trim((string) $request->source) : null;
+                if (!$request->has('donor_channel_id') && \Illuminate\Support\Facades\Schema::hasColumn('donations', 'donor_channel_id')) {
+                    $updateData['donor_channel_id'] = null;
+                }
+            }
+            if ($request->has('donor_channel_id') && \Illuminate\Support\Facades\Schema::hasColumn('donations', 'donor_channel_id')) {
+                $updateData['donor_channel_id'] = $request->filled('donor_channel_id') ? (int) $request->donor_channel_id : null;
             }
             if ($request->has('pic')) {
                 $updateData['pic'] = $request->filled('pic') ? trim((string) $request->pic) : null;
+                if (!$request->has('pic_user_id') && \Illuminate\Support\Facades\Schema::hasColumn('donations', 'pic_user_id')) {
+                    $updateData['pic_user_id'] = null;
+                }
             }
+            if ($request->has('pic_user_id') && \Illuminate\Support\Facades\Schema::hasColumn('donations', 'pic_user_id')) {
+                $updateData['pic_user_id'] = $request->filled('pic_user_id') ? (int) $request->pic_user_id : null;
+            }
+
+            $updateData = $this->syncDonationChannelAndPic($updateData);
 
             $donation->update($updateData);
 
@@ -4217,14 +4406,14 @@ class AdminController extends Controller
                     $row->user && $row->user->office ? $row->user->office->name : 'Kantor Pusat',
                     $row->user && $row->user->segment ? $row->user->segment : 'Digital/Web',
                     $row->user && $row->user->rfm_alltime ? $row->user->rfm_alltime : 'Donatur',
-                    'WEB',
+                    $row->donorChannel->name ?? ($row->source ?: 'WEB'),
                     $row->campaign && $row->campaign->category ? $row->campaign->category : 'Umum',
                     $row->campaign ? $row->campaign->title : '-',
                     1,
                     $row->amount,
                     $row->paymentVia ? $row->paymentVia->name : 'Transfer Bank',
-                    $row->user && $row->user->picProspect ? $row->user->picProspect->name : 'CRM Staff',
-                    'WEB',
+                    $row->picUser->name ?? ($row->pic ?: ($row->user && $row->user->picProspect ? $row->user->picProspect->name : 'CRM Staff')),
+                    $row->donorChannel->name ?? ($row->source ?: 'WEB'),
                     'KWT-' . str_pad($row->id, 6, '0', STR_PAD_LEFT),
                     $linkKwitansi,
                     $row->notes ?: '-',
@@ -4272,6 +4461,24 @@ class AdminController extends Controller
         // Cache data referensi untuk pencocokan cepat
         $campaigns = Campaign::all(['id', 'title']);
         $paymentVias = PaymentVia::all(['id', 'name']);
+        $channelMap = [];
+        foreach (DonorChannel::all(['id', 'name', 'code']) as $ch) {
+            $nameKey = strtolower(trim((string) $ch->name));
+            $codeKey = strtolower(trim((string) ($ch->code ?? '')));
+            if ($nameKey !== '') {
+                $channelMap[$nameKey] = (int) $ch->id;
+            }
+            if ($codeKey !== '' && !isset($channelMap[$codeKey])) {
+                $channelMap[$codeKey] = (int) $ch->id;
+            }
+        }
+        $picUserMap = [];
+        foreach (User::all(['id', 'name']) as $u) {
+            $nameKey = strtolower(trim((string) $u->name));
+            if ($nameKey !== '' && !isset($picUserMap[$nameKey])) {
+                $picUserMap[$nameKey] = (int) $u->id;
+            }
+        }
         $usersByPhone = User::whereNotNull('phone')
             ->where('phone', '!=', '')
             ->pluck('id', 'phone')
@@ -4362,6 +4569,8 @@ class AdminController extends Controller
                 // 10. Sumber, PIC, Keterangan
                 $source = $getVal($row, ['sumber', 'sumber_informasi', 'source', 'channel'], 'Google Sheets');
                 $pic = $getVal($row, ['pic', 'pic_prospek', 'pengelola']);
+                $donorChannelId = $source ? ($channelMap[strtolower(trim($source))] ?? null) : null;
+                $picUserId = $pic ? ($picUserMap[strtolower(trim($pic))] ?? null) : null;
                 $notes = $getVal($row, ['keterangan', 'notes', 'doa', 'pesan', 'message']);
                 if (empty($notes) && !empty($source)) {
                     $notes = "Sumber: {$source}" . (!empty($pic) ? " (PIC: {$pic})" : "");
@@ -4380,9 +4589,11 @@ class AdminController extends Controller
                     'donor_email'     => $email,
                     'amount'          => $amount,
                     'campaign_id'     => $campaignId,
-                    'user_id'         => $userId,
-                    'payment_via_id'  => $paymentViaId,
-                    'payment_method'  => $bank ?: 'Transfer Bank',
+                    'user_id'          => $userId,
+                    'payment_via_id'   => $paymentViaId,
+                    'donor_channel_id' => $donorChannelId,
+                    'pic_user_id'      => $picUserId,
+                    'payment_method'   => $bank ?: 'Transfer Bank',
                     'bank'            => $bank,
                     'source'          => $source,
                     'pic'             => $pic,
@@ -6334,6 +6545,39 @@ class AdminController extends Controller
             }
         }
         return $default;
+    }
+
+    /**
+     * Sinkronisasi FK donor_channel_id <-> source dan pic_user_id <-> pic pada data donasi.
+     */
+    private function syncDonationChannelAndPic(array $data): array
+    {
+        if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'donor_channel_id')) {
+            $channels = DonorChannel::all(['id', 'name', 'code']);
+            if (!empty($data['donor_channel_id'])) {
+                $channel = $channels->firstWhere('id', (int) $data['donor_channel_id']);
+                if ($channel && empty($data['source'])) {
+                    $data['source'] = $channel->name;
+                }
+            } elseif (!empty($data['source'])) {
+                $data['donor_channel_id'] = $this->resolveLookupId($channels, $data['source'], 'name')
+                    ?? $this->resolveLookupId($channels, $data['source'], 'code');
+            }
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'pic_user_id')) {
+            $users = User::all(['id', 'name']);
+            if (!empty($data['pic_user_id'])) {
+                $picUser = $users->firstWhere('id', (int) $data['pic_user_id']);
+                if ($picUser && empty($data['pic'])) {
+                    $data['pic'] = $picUser->name;
+                }
+            } elseif (!empty($data['pic'])) {
+                $data['pic_user_id'] = $this->resolveLookupId($users, $data['pic'], 'name');
+            }
+        }
+
+        return $data;
     }
 
     /**

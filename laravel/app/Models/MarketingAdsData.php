@@ -21,6 +21,7 @@ class MarketingAdsData extends Model
         'age',
         'gender',
         'campaign_id',
+        'program_id',
         'spend',
         'impressions',
         'reach',
@@ -60,6 +61,11 @@ class MarketingAdsData extends Model
     public function campaign(): BelongsTo
     {
         return $this->belongsTo(Campaign::class);
+    }
+
+    public function program(): BelongsTo
+    {
+        return $this->belongsTo(Program::class, 'program_id');
     }
 
     public function creator(): BelongsTo

@@ -349,6 +349,7 @@ class MarketingController extends Controller
             'adset_name'         => 'nullable|string|max:255',
             'ad_name'            => 'nullable|string|max:255',
             'account_name'       => 'nullable|string|max:255',
+            'program_id'         => 'nullable|exists:programs,id',
             'program_name'       => 'nullable|string|max:255',
             'pic'                => 'nullable|string|max:100',
             'age'                => 'nullable|string|max:50',
@@ -375,6 +376,7 @@ class MarketingController extends Controller
         $validated['conversions'] = $validated['conversions'] ?? 0;
         $validated['donation_amount'] = $validated['donation_amount'] ?? 0;
         $validated['created_by'] = Auth::id();
+        $validated = $this->resolveProgramLink($validated);
 
         MarketingAdsData::create($validated);
 
@@ -413,6 +415,7 @@ class MarketingController extends Controller
             'adset_name'         => 'nullable|string|max:255',
             'ad_name'            => 'nullable|string|max:255',
             'account_name'       => 'nullable|string|max:255',
+            'program_id'         => 'nullable|exists:programs,id',
             'program_name'       => 'nullable|string|max:255',
             'pic'                => 'nullable|string|max:100',
             'age'                => 'nullable|string|max:50',
@@ -438,6 +441,10 @@ class MarketingController extends Controller
         $validated['add_to_cart'] = $validated['add_to_cart'] ?? 0;
         $validated['conversions'] = $validated['conversions'] ?? 0;
         $validated['donation_amount'] = $validated['donation_amount'] ?? 0;
+        if (!$request->has('program_id') && $request->has('program_name')) {
+            $validated['program_id'] = null;
+        }
+        $validated = $this->resolveProgramLink($validated);
 
         $ad->update($validated);
 
@@ -649,6 +656,9 @@ class MarketingController extends Controller
         }
 
         $campaignsMap = Campaign::pluck('id', 'title')->toArray();
+        $programsMap = \App\Models\Program::all(['id', 'name'])
+            ->mapWithKeys(fn ($prog) => [strtolower(trim((string) $prog->name)) => (int) $prog->id])
+            ->toArray();
         $userId = Auth::id();
         $batch = [];
         $importedCount = 0;
@@ -735,6 +745,13 @@ class MarketingController extends Controller
                     $campaignId = $campaignsMap[$campaignName];
                 }
 
+                // Hubungkan ke master Program bila nama program cocok
+                $programId = null;
+                if ($programName) {
+                    $programKey = strtolower(trim($programName));
+                    $programId = $programsMap[$programKey] ?? null;
+                }
+
                 $batch[] = [
                     'date'                => $date,
                     'platform'            => $platform,
@@ -747,6 +764,7 @@ class MarketingController extends Controller
                     'age'                 => $age ? mb_substr($age, 0, 50) : null,
                     'gender'              => $gender ? mb_substr($gender, 0, 20) : null,
                     'campaign_id'         => $campaignId,
+                    'program_id'          => $programId,
                     'spend'               => $spend,
                     'impressions'         => $impressions,
                     'reach'               => $reach,
@@ -829,6 +847,46 @@ class MarketingController extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /**
+     * Sinkronisasi program_id <-> program_name agar data iklan tertaut ke tabel programs.
+     */
+    private function resolveProgramLink(array $data): array
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('marketing_ads_data', 'program_id')) {
+            return $data;
+        }
+
+        if (!empty($data['program_id'])) {
+            $program = \App\Models\Program::find($data['program_id']);
+            if ($program && empty($data['program_name'])) {
+                $data['program_name'] = $program->name;
+            }
+            return $data;
+        }
+
+        $needle = strtolower(trim((string) ($data['program_name'] ?? '')));
+        if ($needle === '') {
+            return $data;
+        }
+
+        $programs = \App\Models\Program::all(['id', 'name']);
+        foreach ($programs as $prog) {
+            if (strtolower(trim((string) $prog->name)) === $needle) {
+                $data['program_id'] = (int) $prog->id;
+                return $data;
+            }
+        }
+        foreach ($programs as $prog) {
+            $name = strtolower(trim((string) $prog->name));
+            if ($name !== '' && (str_contains($name, $needle) || str_contains($needle, $name))) {
+                $data['program_id'] = (int) $prog->id;
+                return $data;
+            }
+        }
+
+        return $data;
     }
 }
 

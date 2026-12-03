@@ -26,6 +26,7 @@ class TransaksiDonasi extends Model
         'total',
         'via_bayar',
         'bank_id',
+        'payment_via_id',
         'status_bayar',
         'channel_donasi',
         'channel_konversi',
@@ -54,6 +55,11 @@ class TransaksiDonasi extends Model
     public function campaign(): BelongsTo
     {
         return $this->belongsTo(Campaign::class, 'campaign_id', 'id');
+    }
+
+    public function paymentVia(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\PaymentVia::class, 'payment_via_id');
     }
 
     public function scopeSuccess($query)

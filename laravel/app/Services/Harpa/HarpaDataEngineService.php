@@ -4,6 +4,7 @@ namespace App\Services\Harpa;
 
 use App\Models\Campaign;
 use App\Models\Donation;
+use App\Models\PaymentVia;
 use App\Models\User;
 use App\Models\Harpa\HarpaSetting;
 use App\Models\Harpa\KontrolBlast;
@@ -25,6 +26,42 @@ use Illuminate\Support\Str;
 
 class HarpaDataEngineService
 {
+    public function isRealDonaturId(?string $donaturId): bool
+    {
+        return !empty($donaturId) && !in_array($donaturId, ['TANPA-NOMOR', 'DNR-ERR'], true);
+    }
+
+    /**
+     * Resolusi ID master payment_via dari teks metode/channel pembayaran Harpa.
+     */
+    public function resolvePaymentViaId(?string $rawVia, ?iterable $paymentVias = null): ?int
+    {
+        $needle = strtolower(trim((string) $rawVia));
+        if ($needle === '' || $needle === '-' || $needle === 'transfer bank') {
+            return null;
+        }
+
+        $items = $paymentVias ?? PaymentVia::all(['id', 'name', 'provider']);
+        foreach ($items as $pv) {
+            if (strtolower(trim((string) $pv->name)) === $needle) {
+                return (int) $pv->id;
+            }
+        }
+
+        $cleanNeedle = trim((string) preg_replace('/^(transfer|bank|via|pembayaran)\s+/i', '', $needle));
+        if ($cleanNeedle !== '') {
+            foreach ($items as $pv) {
+                $pvName = strtolower(trim((string) $pv->name));
+                $cleanPv = trim((string) preg_replace('/^(bank)\s+/i', '', $pvName));
+                if ($cleanPv === $cleanNeedle || str_contains($pvName, $cleanNeedle) || ($cleanPv !== '' && str_contains($cleanNeedle, $cleanPv))) {
+                    return (int) $pv->id;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Membaca isi file (CSV / XLSX) menjadi array baris [headers, dataRows].
      */
@@ -541,6 +578,7 @@ class HarpaDataEngineService
         $rawInserts = [];
         $transaksiInserts = [];
         $webSyncRows = [];
+        $paymentVias = PaymentVia::all(['id', 'name', 'provider']);
 
         foreach ($sliceRows as $idx => $p) {
             if ($source === 'WA') {
@@ -581,6 +619,7 @@ class HarpaDataEngineService
                 : ($txPrefix . str_pad((string) $nextTxNum++, 6, '0', STR_PAD_LEFT));
             $txDate = $p['tanggal'] ?: $todayStr;
             $txTime = $p['jam'] ?: $timeStr;
+            $paymentViaId = $this->resolvePaymentViaId($p['via_bayar'] ?? null, $paymentVias);
 
             $transaksiInserts[] = [
                 'donasi_id'          => $donasiId,
@@ -594,6 +633,7 @@ class HarpaDataEngineService
                 'kode_unik'          => $p['kode_unik'],
                 'total'              => $p['total'],
                 'via_bayar'          => $p['via_bayar'],
+                'payment_via_id'     => $paymentViaId,
                 'status_bayar'       => $p['status_bayar'],
                 'channel_donasi'     => $p['channel_donasi'],
                 'channel_konversi'   => $p['channel_konversi'],
@@ -606,18 +646,19 @@ class HarpaDataEngineService
             ];
 
             $webSyncRows[] = [
-                'name'        => $p['nama'],
-                'phone'       => (string)($p['no_hp_clean'] ?? ''),
-                'email'       => $p['email'],
-                'campaign_id' => $campaignId,
-                'amount'      => (float)$p['nominal'],
-                'tanggal'     => $txDate,
-                'jam'         => $txTime,
-                'via_bayar'   => $p['via_bayar'] ?: 'Transfer Bank',
-                'status_bayar'=> $p['status_bayar'] ?: 'success',
-                'source'      => $source,
-                'donasi_id'   => $donasiId,
-                'donatur_id'  => $finalDonaturId,
+                'name'           => $p['nama'],
+                'phone'          => (string)($p['no_hp_clean'] ?? ''),
+                'email'          => $p['email'],
+                'campaign_id'    => $campaignId,
+                'amount'         => (float)$p['nominal'],
+                'tanggal'        => $txDate,
+                'jam'            => $txTime,
+                'via_bayar'      => $p['via_bayar'] ?: 'Transfer Bank',
+                'payment_via_id' => $paymentViaId,
+                'status_bayar'   => $p['status_bayar'] ?: 'success',
+                'source'         => $source,
+                'donasi_id'      => $donasiId,
+                'donatur_id'     => $finalDonaturId,
             ];
 
             unset($sliceRows[$idx]);
@@ -2013,8 +2054,10 @@ class HarpaDataEngineService
      */
     public function syncFromWebDonations(): int
     {
-        $webDonations = \App\Models\Donation::whereIn('status', ['verified', 'paid', 'Success', 'success'])
+        $webDonations = \App\Models\Donation::with('user')
+            ->whereIn('payment_status', ['Success', 'success', 'verified', 'paid'])
             ->get();
+        $paymentVias = PaymentVia::all(['id', 'name', 'provider']);
 
         $synced = 0;
         foreach ($webDonations as $d) {
@@ -2023,14 +2066,17 @@ class HarpaDataEngineService
                 continue;
             }
 
-            $rawPhone = $d->donor_phone ?: $d->phone;
-            $norm = MasterNomor::normalize($rawPhone);
-            $cleanPhone = $norm['number'];
+            $rawPhone = (string) ($d->donor_phone ?: ($d->user?->phone ?: ''));
+            $norm = $rawPhone !== '' ? MasterNomor::normalize($rawPhone) : ['number' => null];
+            $cleanPhone = $norm['number'] ?? null;
 
-            $donorName = $d->donor_name ?: ($d->name ?: 'Hamba Allah');
+            $donorName = $d->donor_name ?: ($d->user?->name ?: 'Hamba Allah');
 
             $donatur = null;
-            if ($cleanPhone) {
+            if ($d->user && !empty($d->user->donor_id) && $this->isRealDonaturId($d->user->donor_id)) {
+                $donatur = MasterDonatur::find($d->user->donor_id);
+            }
+            if (!$donatur && $cleanPhone) {
                 $masterNomor = MasterNomor::find($cleanPhone);
                 if ($masterNomor && $masterNomor->donatur_id) {
                     $donatur = MasterDonatur::find($masterNomor->donatur_id);
@@ -2038,14 +2084,13 @@ class HarpaDataEngineService
             }
 
             if (!$donatur) {
-                $maxId = MasterDonatur::selectRaw("MAX(CAST(SUBSTR(donatur_id, 4) AS UNSIGNED)) as max_num")->value('max_num') ?? 0;
-                $newId = 'DNR' . str_pad($maxId + 1, 6, '0', STR_PAD_LEFT);
+                $newId = MasterDonatur::generateNextId();
 
                 $donatur = MasterDonatur::create([
                     'donatur_id'       => $newId,
                     'no_hp'            => $cleanPhone ?: null,
                     'nama_lengkap'     => $donorName,
-                    'email'            => $d->donor_email ?: $d->email,
+                    'email'            => $d->donor_email ?: ($d->user?->email ?? null),
                     'tgl_registrasi'   => $d->created_at ? $d->created_at->toDateString() : now()->toDateString(),
                     'sumber_informasi' => $d->source ?: 'Website Donasi',
                     'pic_prospek'      => $d->pic ?: 'Staff CRM',
@@ -2065,6 +2110,13 @@ class HarpaDataEngineService
                 }
             }
 
+            if ($d->user && empty($d->user->donor_id) && $this->isRealDonaturId($donatur->donatur_id)) {
+                $d->user->update(['donor_id' => $donatur->donatur_id]);
+            }
+
+            $viaText = $d->bank ?: ($d->payment_method ?: 'TRANSFER');
+            $paymentViaId = $d->payment_via_id ?: $this->resolvePaymentViaId($viaText, $paymentVias);
+
             TransaksiDonasi::create([
                 'donasi_id'          => $invId,
                 'donatur_id'         => $donatur->donatur_id,
@@ -2076,7 +2128,8 @@ class HarpaDataEngineService
                 'nominal'            => (float)$d->amount,
                 'kode_unik'          => 0,
                 'total'              => (float)$d->amount,
-                'via_bayar'          => $d->bank ?: ($d->payment_method ?: 'TRANSFER'),
+                'via_bayar'          => $viaText,
+                'payment_via_id'     => $paymentViaId,
                 'status_bayar'       => 'success',
                 'sumber_data'        => $d->source ?: 'WEB',
             ]);
@@ -2423,10 +2476,12 @@ class HarpaDataEngineService
         $nowStr = $now->toDateTimeString();
         $defaultCampaignId = $allCampaigns->firstWhere('status', 'approved')?->id ?? $allCampaigns->first()?->id;
 
+        $paymentVias = PaymentVia::all(['id', 'name', 'provider']);
+
         // Preload semua user donatur secara ringan (stdClass, hemat RAM untuk 50k+ baris)
         $usersByPhone = [];
         $usersByEmail = [];
-        foreach (DB::table('users')->select('id', 'name', 'phone', 'email')->where('role', 'user')->get() as $u) {
+        foreach (DB::table('users')->select('id', 'name', 'phone', 'email', 'donor_id')->where('role', 'user')->get() as $u) {
             if (!empty($u->phone)) {
                 $usersByPhone[$u->phone] = $u;
                 if (str_starts_with($u->phone, '62')) {
@@ -2506,6 +2561,10 @@ class HarpaDataEngineService
                         $takenEmails[$cleanEmail] = true;
                         $usersByEmail[$cleanEmail] = $user;
                     }
+                    if (empty($user->donor_id) && $this->isRealDonaturId($row['donatur_id'] ?? null)) {
+                        $user->donor_id = $row['donatur_id'];
+                        $updates['donor_id'] = $row['donatur_id'];
+                    }
                     if (!empty($updates)) {
                         $updates['updated_at'] = $nowStr;
                         DB::table('users')->where('id', $user->id)->update($updates);
@@ -2532,6 +2591,7 @@ class HarpaDataEngineService
                             'email'       => $safeEmail,
                             'password'    => $placeholderHash,
                             'role'        => 'user',
+                            'donor_id'    => $this->isRealDonaturId($row['donatur_id'] ?? null) ? $row['donatur_id'] : null,
                             'segment'     => 'Recent Donors',
                             'source_info' => 'Sistem Data Harpa (' . ($row['source'] ?? 'HARPA') . ')',
                             'created_at'  => $createdAt,
@@ -2543,20 +2603,21 @@ class HarpaDataEngineService
                 }
 
                 $preparedRows[] = [
-                    'amount'        => (float)($row['amount'] ?? 0),
-                    'donasi_id'     => $row['donasi_id'] ?? null,
-                    'campaign_id'   => $row['campaign_id'] ?? null,
-                    'tanggal'       => $row['tanggal'] ?? null,
-                    'jam'           => $row['jam'] ?? null,
-                    'status_bayar'  => $row['status_bayar'] ?? 'success',
-                    'via_bayar'     => $row['via_bayar'] ?: 'Transfer Bank',
-                    'source'        => $row['source'] ?? 'HARPA',
-                    'donatur_id'    => $row['donatur_id'] ?? null,
-                    'user_id'       => $user?->id,
-                    'pending_email' => $pendingEmail,
-                    'donor_name'    => $resolvedName,
-                    'clean_phone'   => $cleanPhone,
-                    'clean_email'   => $cleanEmail,
+                    'amount'         => (float)($row['amount'] ?? 0),
+                    'donasi_id'      => $row['donasi_id'] ?? null,
+                    'campaign_id'    => $row['campaign_id'] ?? null,
+                    'tanggal'        => $row['tanggal'] ?? null,
+                    'jam'            => $row['jam'] ?? null,
+                    'status_bayar'   => $row['status_bayar'] ?? 'success',
+                    'via_bayar'      => $row['via_bayar'] ?: 'Transfer Bank',
+                    'payment_via_id' => $row['payment_via_id'] ?? $this->resolvePaymentViaId($row['via_bayar'] ?? null, $paymentVias),
+                    'source'         => $row['source'] ?? 'HARPA',
+                    'donatur_id'     => $row['donatur_id'] ?? null,
+                    'user_id'        => $user?->id,
+                    'pending_email'  => $pendingEmail,
+                    'donor_name'     => $resolvedName,
+                    'clean_phone'    => $cleanPhone,
+                    'clean_email'    => $cleanEmail,
                 ];
             }
 
@@ -2569,7 +2630,7 @@ class HarpaDataEngineService
                 }
                 $insertedEmails = array_column($newUserValues, 'email');
                 foreach (array_chunk($insertedEmails, 500) as $emailChunk) {
-                    foreach (DB::table('users')->select('id', 'name', 'phone', 'email')->whereIn('email', $emailChunk)->get() as $nu) {
+                    foreach (DB::table('users')->select('id', 'name', 'phone', 'email', 'donor_id')->whereIn('email', $emailChunk)->get() as $nu) {
                         $emLower = strtolower($nu->email);
                         $newUserIdsByEmail[$emLower] = $nu->id;
                         $usersByEmail[$emLower] = $nu;
@@ -2620,12 +2681,14 @@ class HarpaDataEngineService
                 $donationInserts[] = [
                     'campaign_id'    => $targetCampaignId,
                     'user_id'        => $userId,
+                    'payment_via_id' => $item['payment_via_id'],
                     'donor_name'     => $item['donor_name'],
                     'donor_phone'    => $item['clean_phone'],
                     'donor_email'    => $item['clean_email'],
                     'amount'         => $amount,
                     'payment_status' => $paymentStatus,
                     'payment_method' => $item['via_bayar'],
+                    'bank'           => $item['via_bayar'],
                     'donation_date'  => $donationDateStr,
                     'transaction_id' => $donasiId,
                     'notes'          => "Impor Data Harpa ({$source})" . ($donaturId ? " [{$donaturId}]" : ""),
@@ -2661,7 +2724,8 @@ class HarpaDataEngineService
         ?string $statusBayar = 'success',
         string $source = 'HARPA',
         ?string $donasiId = null,
-        ?string $donaturId = null
+        ?string $donaturId = null,
+        ?int $paymentViaId = null
     ): array {
         // 1. Bersihkan & Normalisasi Nomor HP
         $cleanPhone = null;
@@ -2713,6 +2777,7 @@ class HarpaDataEngineService
                 'email'       => $safeEmail,
                 'password'    => bcrypt(Str::random(16)),
                 'role'        => 'user',
+                'donor_id'    => $this->isRealDonaturId($donaturId) ? $donaturId : null,
                 'segment'     => 'Recent Donors',
                 'source_info' => 'Sistem Data Harpa (' . $source . ')',
                 'created_at'  => $tanggal ? Carbon::parse($tanggal) : now(),
@@ -2727,6 +2792,9 @@ class HarpaDataEngineService
             }
             if (empty($user->email) && $cleanEmail) {
                 $user->email = $cleanEmail;
+            }
+            if (empty($user->donor_id) && $this->isRealDonaturId($donaturId)) {
+                $user->donor_id = $donaturId;
             }
             $user->save();
         }
@@ -2748,11 +2816,13 @@ class HarpaDataEngineService
             }
 
             $paymentStatus = in_array(strtolower((string)$statusBayar), ['waiting', 'pending', '0', 'menunggu']) ? 'Pending' : 'Success';
+            $resolvedPaymentViaId = $paymentViaId ?: $this->resolvePaymentViaId($viaBayar);
 
             $donation = Donation::updateOrCreate(
                 ['transaction_id' => $donasiId],
                 [
                     'user_id'        => $user->id,
+                    'payment_via_id' => $resolvedPaymentViaId,
                     'donor_name'     => $user->name,
                     'donor_phone'    => $cleanPhone,
                     'donor_email'    => $cleanEmail,
@@ -2760,6 +2830,7 @@ class HarpaDataEngineService
                     'amount'         => $amount,
                     'payment_status' => $paymentStatus,
                     'payment_method' => $viaBayar ?: 'Transfer Bank',
+                    'bank'           => $viaBayar,
                     'donation_date'  => $donationDateTime,
                     'notes'          => "Impor Data Harpa ({$source})" . ($donaturId ? " [{$donaturId}]" : ""),
                 ]

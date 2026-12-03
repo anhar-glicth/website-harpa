@@ -35,7 +35,7 @@ class Campaign extends Model
 
     public function distributions()
     {
-        return $this->hasMany(Distribution::class, 'program_id');
+        return $this->hasMany(Distribution::class, 'campaign_id');
     }
 
     public function updates()

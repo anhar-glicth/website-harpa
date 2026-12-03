@@ -539,14 +539,14 @@
                                     <td class="py-3.5 px-4 text-slate-800">{{ $trx->user && $trx->user->office ? $trx->user->office->name : '-' }}</td>
                                     <td class="py-3.5 px-4 text-slate-600">{{ $trx->user ? ($trx->user->donor_segment ?: 'Umum') : 'Umum' }}</td>
                                     <td class="py-3.5 px-4 text-slate-600">{{ $trx->user ? ($trx->user->donor_profile ?: 'Individu') : 'Individu' }}</td>
-                                    <td class="py-3.5 px-4 text-slate-600 font-medium">{{ $trx->source ?: 'Web' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600 font-medium">{{ $trx->donorChannel ? $trx->donorChannel->name : ($trx->source ?: 'Web') }}</td>
                                     <td class="py-3.5 px-4 text-slate-800">{{ $trx->campaign && $trx->campaign->group ? $trx->campaign->group->name : ($trx->campaign ? $trx->campaign->category : '-') }}</td>
                                     <td class="py-3.5 px-4 text-slate-900 font-medium">{{ $trx->campaign ? $trx->campaign->title : '-' }}</td>
                                     <td class="py-3.5 px-4 text-center font-mono font-bold text-slate-900">1</td>
                                     <td class="py-3.5 px-4 text-right font-black text-slate-900 font-mono">Rp {{ number_format($trx->amount ?: 0, 0, ',', '.') }}</td>
                                     <td class="py-3.5 px-4 text-slate-700">{{ $trx->payment_method ?: ($trx->paymentVia ? $trx->paymentVia->name : '-') }}</td>
-                                    <td class="py-3.5 px-4 text-slate-600">-</td>
-                                    <td class="py-3.5 px-4 text-slate-600">{{ $trx->source ?: 'Web' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600">{{ $trx->picUser ? $trx->picUser->name : ($trx->pic ?: '-') }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600">{{ $trx->source ?: ($trx->donorChannel ? $trx->donorChannel->name : 'Web') }}</td>
                                     <td class="py-3.5 px-4 font-mono text-slate-600">{{ $trx->receipt_no ?: ($trx->transaction_id ?: $trx->id) }}</td>
                                     <td class="py-3.5 px-4 text-center">
                                         <a href="{{ url('/kwitansi/' . $trx->id) }}" target="_blank" class="inline-flex items-center gap-1 text-[#063f5c] hover:underline font-bold text-xs" @click.stop title="Lihat Kwitansi Digital">

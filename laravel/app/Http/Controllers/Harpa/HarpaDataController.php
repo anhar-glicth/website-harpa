@@ -59,7 +59,7 @@ class HarpaDataController extends Controller
         $totalNomorAktif = MasterNomor::where('wa_aktif', true)->count();
 
         // 10 Transaksi Terakhir yang Berhasil Masuk Database Bersih
-        $recentTransactions = TransaksiDonasi::with('donatur', 'campaign')
+        $recentTransactions = TransaksiDonasi::with('donatur', 'campaign', 'paymentVia')
             ->orderBy('tgl_input', 'desc')
             ->orderBy('tanggal', 'desc')
             ->take(10)
@@ -208,7 +208,8 @@ class HarpaDataController extends Controller
         MasterDonatur::ensureSystemDonorsExist();
         $kontrolTarik = KontrolTarik::latest('tgl_tarik')->take(20)->get();
         $campaigns = Campaign::orderBy('title')->get();
-        $latestManual = TransaksiDonasi::with('donatur')
+        $paymentVias = \App\Models\PaymentVia::orderBy('name')->get();
+        $latestManual = TransaksiDonasi::with('donatur', 'paymentVia')
             ->latest('tgl_input')
             ->take(8)
             ->get();
@@ -217,6 +218,7 @@ class HarpaDataController extends Controller
             'active'         => 'harpa_import_donasi',
             'kontrolTarik'   => $kontrolTarik,
             'campaigns'      => $campaigns,
+            'paymentVias'    => $paymentVias,
             'latestManual'   => $latestManual,
         ]);
     }
@@ -242,6 +244,7 @@ class HarpaDataController extends Controller
             'tanggal'            => 'required|date',
             'jam'                => 'nullable|string',
             'nominal'            => 'required|numeric|min:1000',
+            'payment_via_id'     => 'nullable|exists:payment_via,id',
             'via_bayar'          => 'nullable|string|max:100',
             'status_bayar'       => 'required|in:success,waiting',
             'catatan'            => 'nullable|string|max:500',
@@ -311,9 +314,15 @@ class HarpaDataController extends Controller
                 $campaignTitle = 'Donasi Umum';
             }
 
-            // 3. Generate ID Donasi
+            // 3. Generate ID Donasi & resolusi PaymentVia
             $source = $request->sumber_data ?: 'MANUAL';
             $donasiId = TransaksiDonasi::generateNextId($source);
+            $paymentViaId = $request->filled('payment_via_id')
+                ? (int) $request->payment_via_id
+                : $this->engine->resolvePaymentViaId($request->via_bayar);
+            $viaBayarText = $request->filled('via_bayar')
+                ? $request->via_bayar
+                : ($paymentViaId ? (\App\Models\PaymentVia::find($paymentViaId)?->name ?: 'Transfer Bank') : 'Transfer Bank');
 
             // 4. Simpan ke transaksi_donasi
             TransaksiDonasi::create([
@@ -327,8 +336,9 @@ class HarpaDataController extends Controller
                 'nominal'            => $request->nominal,
                 'kode_unik'          => 0,
                 'total'              => $request->nominal,
-                'via_bayar'          => $request->via_bayar ?: 'Transfer Bank',
-                'bank_id'            => $request->via_bayar,
+                'via_bayar'          => $viaBayarText,
+                'bank_id'            => $viaBayarText,
+                'payment_via_id'     => $paymentViaId,
                 'status_bayar'       => $request->status_bayar ?: 'success',
                 'channel_donasi'     => strtolower($source),
                 'channel_konversi'   => 'manual',
@@ -349,11 +359,12 @@ class HarpaDataController extends Controller
                     amount: (float)$request->nominal,
                     tanggal: (string)$request->tanggal,
                     jam: $request->jam ?: now()->format('H:i:s'),
-                    viaBayar: $request->via_bayar ?: 'Transfer Bank',
+                    viaBayar: $viaBayarText,
                     statusBayar: $request->status_bayar ?: 'success',
                     source: $source,
                     donasiId: $donasiId,
-                    donaturId: $donaturId
+                    donaturId: $donaturId,
+                    paymentViaId: $paymentViaId
                 );
             } catch (\Throwable $syncErr) {
                 Log::warning('Gagal sinkron donasi manual ke List Donatur: ' . $syncErr->getMessage());

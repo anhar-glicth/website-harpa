@@ -340,6 +340,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
         Route::get('/admin/performance', [AdminController::class, 'performanceList'])->name('admin.performance');
 
+        Route::post('/admin/donors/bulk-delete', [AdminController::class, 'bulkDeleteDonors'])->name('admin.donors.bulk_delete');
         Route::post('/admin/transactions/bulk-delete', [AdminController::class, 'bulkDeleteTransactions'])->name('admin.transactions.bulk_delete');
         Route::post('/admin/harpa/import-donasi/batch-delete', [HarpaDataController::class, 'deleteDonationBatch'])->name('admin.harpa.import_donasi.batch_delete');
         Route::get('/admin/system-migrate', function () {

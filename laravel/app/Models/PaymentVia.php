@@ -13,4 +13,9 @@ class PaymentVia extends Model
     {
         return $this->hasMany(Donation::class, 'payment_via_id');
     }
+
+    public function transaksiDonasi()
+    {
+        return $this->hasMany(\App\Models\Harpa\TransaksiDonasi::class, 'payment_via_id');
+    }
 }

@@ -9,6 +9,7 @@ class Distribution extends Model
     protected $fillable = [
         'distribution_code',
         'program_id',
+        'campaign_id',
         'worker_id',
         'title',
         'description',
@@ -43,7 +44,7 @@ class Distribution extends Model
 
     public function campaign()
     {
-        return $this->belongsTo(Campaign::class, 'program_id');
+        return $this->belongsTo(Campaign::class, 'campaign_id');
     }
 
     public function worker()
