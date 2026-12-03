@@ -381,7 +381,7 @@ Route::middleware(['auth', 'field'])->group(function () {
 
 require __DIR__.'/auth.php';
 
-// Route utilitas untuk inisialisasi / menambahkan semua role akun di server
+// Route utilitas untuk inisialisasi / menambahkan semua role akun di server (khusus Super Admin)
 Route::get('/init-roles', function () {
     $commonPassword = \Illuminate\Support\Facades\Hash::make('password123');
     $rolesData = [
@@ -455,4 +455,4 @@ Route::get('/init-roles', function () {
         'message' => 'Semua akun role berhasil dibuat/diaktifkan dengan password: password123',
         'accounts' => $results
     ], 200, [], JSON_PRETTY_PRINT);
-});
+})->middleware(['auth', 'admin', 'superadmin'])->name('admin.init_roles');

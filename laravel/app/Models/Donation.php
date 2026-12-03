@@ -35,6 +35,10 @@ class Donation extends Model
         'donation_date' => 'datetime',
     ];
 
+    protected $appends = [
+        'public_receipt_url',
+    ];
+
     public function campaign()
     {
         return $this->belongsTo(Campaign::class);
@@ -63,5 +67,20 @@ class Donation extends Model
     public function picUser()
     {
         return $this->belongsTo(User::class, 'pic_user_id');
+    }
+
+    public function publicReceiptToken(): string
+    {
+        return substr(hash_hmac('sha256', 'kwitansi|' . $this->id . '|' . ($this->transaction_id ?? ''), (string) config('app.key')), 0, 20);
+    }
+
+    public function publicReceiptUrl(): string
+    {
+        return url('/kwitansi/' . $this->id . '?sig=' . $this->publicReceiptToken());
+    }
+
+    public function getPublicReceiptUrlAttribute(): string
+    {
+        return $this->publicReceiptUrl();
     }
 }

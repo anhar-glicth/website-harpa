@@ -437,7 +437,7 @@
                 </button>
 
                 <button type="button" 
-                        @click="if(selectedItem) { window.open('/kwitansi/' + selectedItem.id, '_blank'); } else { alert('Pilih transaksi dari tabel terlebih dahulu.'); }" 
+                        @click="if(selectedItem) { window.open(selectedItem.public_receipt_url || ('/admin/transactions/' + selectedItem.id + '/receipt'), '_blank'); } else { alert('Pilih transaksi dari tabel terlebih dahulu.'); }" 
                         class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors">
                     <i class="fa-solid fa-link" aria-hidden="true"></i> Link Bukti Donasi
                 </button>
@@ -505,7 +505,7 @@
                                     $programTitle = $trx->campaign ? $trx->campaign->title : 'Program Donasi';
                                     $nominal = 'Rp ' . number_format($trx->amount ?: 0, 0, ',', '.');
                                     $viaBayar = $trx->payment_method ?: ($trx->paymentVia ? $trx->paymentVia->name : 'Transfer Bank');
-                                    $kwitansiUrl = url('/kwitansi/' . $trx->id);
+                                    $kwitansiUrl = $trx->publicReceiptUrl();
 
                                     $waMessage = "Assalamu'alaikum Kak {$donorName}, mohon ijin perkenalkan saya Putri dari Customer Service Official😊🙏\n\n"
                                         . "Terima kasih atas kesediaan Kak {$donorName} berdonasi pada program {$programTitle} sebesar {$nominal} melalui {$viaBayar}.\n\n"
@@ -549,7 +549,7 @@
                                     <td class="py-3.5 px-4 text-slate-600">{{ $trx->source ?: ($trx->donorChannel ? $trx->donorChannel->name : 'Web') }}</td>
                                     <td class="py-3.5 px-4 font-mono text-slate-600">{{ $trx->receipt_no ?: ($trx->transaction_id ?: $trx->id) }}</td>
                                     <td class="py-3.5 px-4 text-center">
-                                        <a href="{{ url('/kwitansi/' . $trx->id) }}" target="_blank" class="inline-flex items-center gap-1 text-[#063f5c] hover:underline font-bold text-xs" @click.stop title="Lihat Kwitansi Digital">
+                                        <a href="{{ $trx->publicReceiptUrl() }}" target="_blank" class="inline-flex items-center gap-1 text-[#063f5c] hover:underline font-bold text-xs" @click.stop title="Lihat Kwitansi Digital">
                                             <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i> Lihat
                                         </a>
                                     </td>

@@ -3854,9 +3854,19 @@ class AdminController extends Controller
         ]);
     }
 
-    public function transactionReceipt($id)
+    public function transactionReceipt(Request $request, $id)
     {
         $donation = Donation::with(['user', 'campaign', 'paymentVia', 'collector'])->findOrFail($id);
+
+        if ($request->routeIs('public.receipt')) {
+            $sig = (string) $request->query('sig', '');
+            $hasValidSig = $sig !== '' && hash_equals($donation->publicReceiptToken(), $sig);
+            $hasSessionAccess = Auth::check() && (Auth::user()->hasAdminAccess() || (int) $donation->user_id === (int) Auth::id());
+            if (!$hasValidSig && !$hasSessionAccess) {
+                abort(403, 'Akses ditolak: Tautan kwitansi tidak valid atau memerlukan otorisasi.');
+            }
+        }
+
         $donor = $donation->user ?? new User([
             'name'  => $donation->donor_name ?: 'Donatur Hamba Allah',
             'phone' => $donation->donor_phone ?: '-',
@@ -4392,7 +4402,7 @@ class AdminController extends Controller
             $totalNominal = 0;
             foreach ($donations as $index => $row) {
                 $totalNominal += $row->amount;
-                $linkKwitansi = url('/kwitansi/' . $row->id);
+                $linkKwitansi = $row->publicReceiptUrl();
                 fputcsv($file, [
                     $index + 1,
                     $row->transaction_id ?: ('TRX-' . str_pad($row->id, 8, '0', STR_PAD_LEFT)),
