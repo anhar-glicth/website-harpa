@@ -16,8 +16,8 @@ return new class extends Migration
         }
 
         // Migrate existing campaign-linked distributions cleanly before enforcing program_id FK
-        $validProgramIds = DB::table('programs')->pluck('id')->all();
-        $validCampaignIds = DB::table('campaigns')->pluck('id')->all();
+        $validProgramIds = DB::table('programs')->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $validCampaignIds = DB::table('campaigns')->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         $rows = DB::table('distributions')->select('id', 'distribution_code', 'title', 'program_id', 'campaign_id')->get();
         foreach ($rows as $row) {
@@ -41,10 +41,16 @@ return new class extends Migration
             }
         }
 
-        // Enforce proper FK on distributions.program_id -> programs.id
-        Schema::table('distributions', function (Blueprint $table) {
-            $table->foreign('program_id')->references('id')->on('programs')->nullOnDelete();
-        });
+        // Enforce proper FK on distributions.program_id -> programs.id (aman bila sudah terpasang)
+        $hasProgramFk = false;
+        if (DB::getDriverName() === 'sqlite') {
+            $hasProgramFk = collect(DB::select("PRAGMA foreign_key_list('distributions')"))->contains(fn ($fk) => $fk->from === 'program_id' && $fk->table === 'programs');
+        }
+        if (!$hasProgramFk && Schema::hasTable('programs')) {
+            Schema::table('distributions', function (Blueprint $table) {
+                $table->foreign('program_id')->references('id')->on('programs')->nullOnDelete();
+            });
+        }
     }
 
     public function down(): void

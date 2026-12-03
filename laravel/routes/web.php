@@ -347,14 +347,57 @@ Route::middleware(['auth', 'admin'])->group(function () {
             if (!Auth::user()->isAdmin()) {
                 abort(403, 'Akses ditolak: Hanya Super Admin yang berhak menjalankan migrasi database.');
             }
-            \Illuminate\Support\Facades\Artisan::call('optimize:clear');
-            \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-            $output = \Illuminate\Support\Facades\Artisan::output();
+
+            $output = '';
+            $migrateError = null;
+            try {
+                \Illuminate\Support\Facades\Artisan::call('optimize:clear');
+                $output .= \Illuminate\Support\Facades\Artisan::output();
+                \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+                $output .= \Illuminate\Support\Facades\Artisan::output();
+            } catch (\Throwable $e) {
+                $migrateError = $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')';
+                \Illuminate\Support\Facades\Log::error('system-migrate failed: ' . $migrateError);
+            }
+
             if (function_exists('opcache_reset')) {
                 @opcache_reset();
             }
-            $lastCommit = @exec('git log -n 1 --oneline');
-            return response("<pre style='background:#0f172a;color:#10b981;padding:24px;border-radius:16px;font-family:monospace;font-size:14px;line-height:1.6;'>=== HASIL SINKRONISASI SERVER & DATABASE HOSTINGER ===\n\nCommit Aktif: " . htmlspecialchars($lastCommit ?: 'N/A') . "\n\nMigrasi Database:\n" . htmlspecialchars($output ?: "Semua tabel database sudah yang terbaru (Nothing to migrate).\n") . "\nStatus: Cache telah dibersihkan & OPcache direset.\n\n<a href='/admin/transactions-list' style='color:#38bdf8;font-weight:bold;text-decoration:underline;'>&larr; Buka Kembali List Transaksi</a></pre>");
+
+            $lastCommit = 'N/A';
+            if (function_exists('exec')) {
+                try {
+                    $gitOut = @exec('git log -n 1 --oneline');
+                    if (!empty($gitOut)) {
+                        $lastCommit = $gitOut;
+                    }
+                } catch (\Throwable $e) {
+                    // Abaikan jika exec diblokir oleh hoster
+                }
+            }
+            if ($lastCommit === 'N/A') {
+                foreach ([base_path('../.git/HEAD'), base_path('.git/HEAD')] as $headPath) {
+                    if (@is_file($headPath)) {
+                        $head = trim((string) @file_get_contents($headPath));
+                        $lastCommit = $head !== '' ? $head : 'N/A';
+                        break;
+                    }
+                }
+            }
+
+            $statusColor = $migrateError ? '#fb7185' : '#10b981';
+            $statusMsg = $migrateError
+                ? "MIGRASI GAGAL: " . htmlspecialchars($migrateError)
+                : "Status: Cache telah dibersihkan & OPcache direset.";
+
+            return response(
+                "<pre style='background:#0f172a;color:{$statusColor};padding:24px;border-radius:16px;font-family:monospace;font-size:14px;line-height:1.6;'>=== HASIL SINKRONISASI SERVER & DATABASE HOSTINGER ===\n\nCommit Aktif: "
+                . htmlspecialchars($lastCommit)
+                . "\n\nMigrasi Database:\n"
+                . htmlspecialchars(trim($output) !== '' ? $output : "Semua tabel database sudah yang terbaru (Nothing to migrate).\n")
+                . "\n{$statusMsg}\n\n<a href='/admin/donors-list' style='color:#38bdf8;font-weight:bold;text-decoration:underline;'>&larr; Buka List Donatur</a> | <a href='/admin/transactions-list' style='color:#38bdf8;font-weight:bold;text-decoration:underline;'>Buka List Transaksi</a></pre>",
+                $migrateError ? 500 : 200
+            );
         })->name('admin.system_migrate');
     });
 });

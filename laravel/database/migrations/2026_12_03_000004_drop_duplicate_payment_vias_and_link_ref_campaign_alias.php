@@ -30,7 +30,7 @@ return new class extends Migration
 
         // 2. Pastikan ref_campaign_alias.program_id valid lalu pasang FK -> programs.id
         if (Schema::hasTable('ref_campaign_alias') && Schema::hasColumn('ref_campaign_alias', 'program_id')) {
-            $validProgramIds = DB::table('programs')->pluck('id')->all();
+            $validProgramIds = DB::table('programs')->pluck('id')->map(fn ($id) => (int) $id)->all();
             if (!empty($validProgramIds)) {
                 DB::table('ref_campaign_alias')
                     ->whereNotNull('program_id')
@@ -40,9 +40,15 @@ return new class extends Migration
                 DB::table('ref_campaign_alias')->update(['program_id' => null]);
             }
 
-            Schema::table('ref_campaign_alias', function (Blueprint $table) {
-                $table->foreign('program_id')->references('id')->on('programs')->nullOnDelete();
-            });
+            $hasAliasProgramFk = false;
+            if (DB::getDriverName() === 'sqlite') {
+                $hasAliasProgramFk = collect(DB::select("PRAGMA foreign_key_list('ref_campaign_alias')"))->contains(fn ($fk) => $fk->from === 'program_id' && $fk->table === 'programs');
+            }
+            if (!$hasAliasProgramFk && Schema::hasTable('programs')) {
+                Schema::table('ref_campaign_alias', function (Blueprint $table) {
+                    $table->foreign('program_id')->references('id')->on('programs')->nullOnDelete();
+                });
+            }
         }
     }
 
