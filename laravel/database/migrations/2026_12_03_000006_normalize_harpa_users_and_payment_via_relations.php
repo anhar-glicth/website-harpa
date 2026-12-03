@@ -151,6 +151,7 @@ return new class extends Migration
         if (Schema::hasTable('users') && Schema::hasColumn('users', 'donor_id')) {
             Schema::table('users', function (Blueprint $table) {
                 $table->dropForeign(['donor_id']);
+                $table->dropIndex(['donor_id']);
                 $table->dropColumn('donor_id');
             });
         }
