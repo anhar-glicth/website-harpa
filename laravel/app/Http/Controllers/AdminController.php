@@ -6415,7 +6415,27 @@ class AdminController extends Controller
         $picUsers          = User::whereIn('role', ['admin', 'operator', 'crm_staff', 'field_worker'])->orderBy('name')->get();
 
         $totalDonorsSafe = $totalDonors ?: 1;
-        $now = \Carbon\Carbon::now();
+
+        // Baca seluruh ambang RFM dari Pengaturan Ambang (satu aturan dengan Sistem Data Harpa)
+        $thChampFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_champion_min_freq', 3);
+        $thChampAmount = (float) \App\Models\Harpa\HarpaSetting::get('threshold_champion_min_amount', 1000000);
+        $thChampDays = (int) \App\Models\Harpa\HarpaSetting::get('threshold_days_champion_vs_at_risk', 90);
+        $thFreshDays = (int) \App\Models\Harpa\HarpaSetting::get('threshold_days_fresh', 30);
+        $thPotentialDays = (int) \App\Models\Harpa\HarpaSetting::get('threshold_days_potential_vs_dormant', 180);
+        $thLoyalFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_loyal_min_freq', 3);
+        $windowMonths = (int) \App\Models\Harpa\HarpaSetting::get('window_rfm_months', 12);
+        $refMonthRaw = trim((string) \App\Models\Harpa\HarpaSetting::get('rfm_reference_month', ''));
+
+        $now = \Carbon\Carbon::now()->endOfDay();
+        if (preg_match('/^\d{4}-\d{2}$/', $refMonthRaw)) {
+            try {
+                $now = \Carbon\Carbon::createFromFormat('Y-m', $refMonthRaw)->endOfMonth()->endOfDay();
+            } catch (\Throwable $e) {
+                $now = \Carbon\Carbon::now()->endOfDay();
+            }
+        }
+        $windowStart = $windowMonths > 0 ? $now->copy()->subMonths($windowMonths)->startOfDay() : null;
+        $champAmountLabel = number_format($thChampAmount, 0, ',', '.');
 
         $rfm90Stats = ['CHAMPION' => 0, 'LOYAL' => 0, 'POTENTIAL' => 0, 'NEED_ATTENTION' => 0, 'LOW_ENGAGEMENT' => 0, 'DORMANT' => 0];
         $rfmAllStats = ['CHAMPION' => 0, 'LOYAL' => 0, 'POTENTIAL' => 0, 'NEED_ATTENTION' => 0, 'LOW_ENGAGEMENT' => 0, 'DORMANT' => 0];
@@ -6431,38 +6451,49 @@ class AdminController extends Controller
         }
 
         foreach ($allDonors as $donor) {
-            $totalAll = $donor->donations->sum('amount');
-            $countAll = $donor->donations->count();
-            $lastDonation = $donor->donations->sortByDesc('donation_date')->first();
-            $daysSince = $lastDonation ? $now->diffInDays(\Carbon\Carbon::parse($lastDonation->donation_date ?: $lastDonation->created_at)) : 9999;
+            $eligibleDonations = $donor->donations->filter(function ($d) use ($now) {
+                return \Carbon\Carbon::parse($d->donation_date ?: $d->created_at)->lte($now);
+            });
+            $windowDonations = $windowStart
+                ? $eligibleDonations->filter(fn($d) => \Carbon\Carbon::parse($d->donation_date ?: $d->created_at)->gte($windowStart))
+                : $eligibleDonations;
 
-            $donations90 = $donor->donations->filter(fn($d) => \Carbon\Carbon::parse($d->donation_date ?: $d->created_at)->gte($now->copy()->subDays(90)));
+            $totalAll = $windowDonations->sum('amount');
+            $countAll = $windowDonations->count();
+            $lastDonation = $eligibleDonations->sortByDesc(fn($d) => $d->donation_date ?: $d->created_at)->first();
+            $daysSince = $lastDonation
+                ? (int) max(0, \Carbon\Carbon::parse($lastDonation->donation_date ?: $lastDonation->created_at)->startOfDay()->diffInDays($now->copy()->startOfDay(), false))
+                : 9999;
+
+            $donations90 = $eligibleDonations->filter(fn($d) => \Carbon\Carbon::parse($d->donation_date ?: $d->created_at)->gte($now->copy()->subDays($thChampDays)));
             $count90 = $donations90->count();
             $total90 = $donations90->sum('amount');
 
-            // Categorize 90 Days
-            if ($count90 >= 3 && $total90 >= 500000) {
+            // Categorize window CHAMPION/AT-RISK
+            if ($count90 >= $thChampFreq && $total90 >= $thChampAmount) {
                 $cat90 = 'CHAMPION';
-            } elseif ($count90 >= 2) {
+            } elseif ($count90 >= $thLoyalFreq || $count90 >= 2) {
                 $cat90 = 'LOYAL';
             } elseif ($count90 >= 1) {
                 $cat90 = 'POTENTIAL';
-            } elseif ($countAll > 0) {
+            } elseif ($eligibleDonations->count() > 0) {
                 $cat90 = 'NEED_ATTENTION';
             } else {
                 $cat90 = 'DORMANT';
             }
 
-            // Categorize All Time
-            if ($countAll == 0) {
+            // Categorize All Time / RFM Window sesuai Pengaturan Ambang
+            if ($eligibleDonations->count() == 0) {
                 $catAll = 'DORMANT';
-            } elseif ($daysSince <= 90 && $countAll >= 3 && $totalAll >= 500000) {
+            } elseif ($daysSince <= $thChampDays && $countAll >= $thChampFreq && $totalAll >= $thChampAmount) {
                 $catAll = 'CHAMPION';
-            } elseif ($daysSince <= 120 && $countAll >= 2) {
+            } elseif ($countAll >= $thChampFreq && $totalAll >= $thChampAmount && $daysSince > $thChampDays) {
+                $catAll = 'NEED_ATTENTION';
+            } elseif ($countAll >= $thLoyalFreq || ($countAll >= 2 && $daysSince <= $thChampDays)) {
                 $catAll = 'LOYAL';
-            } elseif ($daysSince <= 180) {
+            } elseif ($daysSince <= $thFreshDays) {
                 $catAll = 'POTENTIAL';
-            } elseif ($daysSince <= 365) {
+            } elseif ($daysSince <= $thPotentialDays) {
                 $catAll = 'LOW_ENGAGEMENT';
             } else {
                 $catAll = 'DORMANT';
@@ -6479,22 +6510,22 @@ class AdminController extends Controller
         }
 
         $rfm90DaysCounts = [
-            'CHAMPION'       => ['count' => $rfm90Stats['CHAMPION'],       'percent' => round(($rfm90Stats['CHAMPION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => '≥ 3 transaksi & total ≥ 500.000'],
-            'LOYAL'          => ['count' => $rfm90Stats['LOYAL'],          'percent' => round(($rfm90Stats['LOYAL'] / $totalDonorsSafe) * 100, 1) . '%',    'desc' => '2 transaksi'],
-            'POTENTIAL'      => ['count' => $rfm90Stats['POTENTIAL'],      'percent' => round(($rfm90Stats['POTENTIAL'] / $totalDonorsSafe) * 100, 1) . '%','desc' => '1 transaksi'],
-            'NEED_ATTENTION' => ['count' => $rfm90Stats['NEED_ATTENTION'], 'percent' => round(($rfm90Stats['NEED_ATTENTION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => 'Perlu perhatian (>90 hari)'],
+            'CHAMPION'       => ['count' => $rfm90Stats['CHAMPION'],       'percent' => round(($rfm90Stats['CHAMPION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => "≥ {$thChampFreq} transaksi & total ≥ Rp {$champAmountLabel}"],
+            'LOYAL'          => ['count' => $rfm90Stats['LOYAL'],          'percent' => round(($rfm90Stats['LOYAL'] / $totalDonorsSafe) * 100, 1) . '%',    'desc' => "≥ 2 transaksi dalam {$thChampDays} hari"],
+            'POTENTIAL'      => ['count' => $rfm90Stats['POTENTIAL'],      'percent' => round(($rfm90Stats['POTENTIAL'] / $totalDonorsSafe) * 100, 1) . '%','desc' => "1 transaksi dalam {$thChampDays} hari"],
+            'NEED_ATTENTION' => ['count' => $rfm90Stats['NEED_ATTENTION'], 'percent' => round(($rfm90Stats['NEED_ATTENTION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => "Perlu perhatian (>{$thChampDays} hari)"],
             'LOW_ENGAGEMENT' => ['count' => $rfm90Stats['LOW_ENGAGEMENT'], 'percent' => round(($rfm90Stats['LOW_ENGAGEMENT'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => 'Aktif rendah'],
             'DORMANT'        => ['count' => $rfm90Stats['DORMANT'],        'percent' => round(($rfm90Stats['DORMANT'] / $totalDonorsSafe) * 100, 1) . '%',  'desc' => 'Tidak ada transaksi'],
         ];
 
         $rfmAllTimeCounts = [
-            'NEW'            => ['count' => $rfmAllStats['DORMANT'],        'percent' => round(($rfmAllStats['DORMANT'] / $totalDonorsSafe) * 100, 1) . '%',  'desc' => 'Belum pernah donasi'],
-            'CHAMPION'       => ['count' => $rfmAllStats['CHAMPION'],       'percent' => round(($rfmAllStats['CHAMPION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => '≤ 90 hari, ≥ 3 transaksi, total ≥ 500.000'],
-            'LOYAL'          => ['count' => $rfmAllStats['LOYAL'],          'percent' => round(($rfmAllStats['LOYAL'] / $totalDonorsSafe) * 100, 1) . '%',    'desc' => '≤ 120 hari, ≥ 2 transaksi'],
-            'POTENTIAL'      => ['count' => $rfmAllStats['POTENTIAL'],      'percent' => round(($rfmAllStats['POTENTIAL'] / $totalDonorsSafe) * 100, 1) . '%','desc' => '≤ 180 hari'],
-            'NEED_ATTENTION' => ['count' => $rfmAllStats['NEED_ATTENTION'], 'percent' => round(($rfmAllStats['NEED_ATTENTION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => 'Perlu perhatian'],
-            'LOW_ENGAGEMENT' => ['count' => $rfmAllStats['LOW_ENGAGEMENT'], 'percent' => round(($rfmAllStats['LOW_ENGAGEMENT'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => 'Aktif rendah'],
-            'DORMANT'        => ['count' => $rfmAllStats['DORMANT'],        'percent' => round(($rfmAllStats['DORMANT'] / $totalDonorsSafe) * 100, 1) . '%',  'desc' => '> 180 hari tidak donasi'],
+            'NEW'            => ['count' => $rfmAllStats['DORMANT'],        'percent' => round(($rfmAllStats['DORMANT'] / $totalDonorsSafe) * 100, 1) . '%',  'desc' => 'Belum pernah donasi / Dormant'],
+            'CHAMPION'       => ['count' => $rfmAllStats['CHAMPION'],       'percent' => round(($rfmAllStats['CHAMPION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => "≤ {$thChampDays} hari, ≥ {$thChampFreq} transaksi, total ≥ Rp {$champAmountLabel}"],
+            'LOYAL'          => ['count' => $rfmAllStats['LOYAL'],          'percent' => round(($rfmAllStats['LOYAL'] / $totalDonorsSafe) * 100, 1) . '%',    'desc' => "≥ {$thLoyalFreq} transaksi atau ≥ 2 transaksi ≤ {$thChampDays} hari"],
+            'POTENTIAL'      => ['count' => $rfmAllStats['POTENTIAL'],      'percent' => round(($rfmAllStats['POTENTIAL'] / $totalDonorsSafe) * 100, 1) . '%','desc' => "Fresh ≤ {$thFreshDays} hari"],
+            'NEED_ATTENTION' => ['count' => $rfmAllStats['NEED_ATTENTION'], 'percent' => round(($rfmAllStats['NEED_ATTENTION'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => "High Value At Risk (>{$thChampDays} hari)"],
+            'LOW_ENGAGEMENT' => ['count' => $rfmAllStats['LOW_ENGAGEMENT'], 'percent' => round(($rfmAllStats['LOW_ENGAGEMENT'] / $totalDonorsSafe) * 100, 1) . '%', 'desc' => "Potential ({$thFreshDays}–{$thPotentialDays} hari)"],
+            'DORMANT'        => ['count' => $rfmAllStats['DORMANT'],        'percent' => round(($rfmAllStats['DORMANT'] / $totalDonorsSafe) * 100, 1) . '%',  'desc' => "> {$thPotentialDays} hari tidak donasi"],
         ];
 
         // Chart Data for RFM Comparison

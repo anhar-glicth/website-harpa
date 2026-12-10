@@ -52,9 +52,9 @@ class HarpaDataController extends Controller
 
         $campaigns = Campaign::orderBy('title')->get();
 
-        // Metrik Ringkasan Database Harpa
+        // Metrik Ringkasan Database Harpa (pakai nominal transaksi success agar sama dengan Laporan Analitik)
         $totalTransaksi = TransaksiDonasi::count();
-        $totalNominal = (float) TransaksiDonasi::sum('total');
+        $totalNominal = (float) TransaksiDonasi::where('status_bayar', 'success')->sum('nominal');
         $totalDonatur = MasterDonatur::whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])->count();
         $totalNomorAktif = MasterNomor::where('wa_aktif', true)->count();
 
@@ -109,22 +109,26 @@ class HarpaDataController extends Controller
                 return back()->with('info', 'Nomor ini sudah terdaftar.');
             }
 
+            $isDeadWbs = RawCekWa::where('no_hp', $phone)->where('is_wa_aktif', false)->exists();
+            $firstTxDate = TransaksiDonasi::where('no_hp_input', $phone)->min('tanggal');
+            $tglRegistrasi = $firstTxDate ? \Carbon\Carbon::parse($firstTxDate)->toDateString() : now()->toDateString();
+
             $nextDnr = MasterDonatur::generateNextId();
             $donatur = MasterDonatur::create([
                 'donatur_id'     => $nextDnr,
                 'no_hp'          => $phone,
                 'nama_lengkap'   => $request->name,
                 'is_aktif'       => true,
-                'tgl_registrasi' => now()->toDateString(),
+                'tgl_registrasi' => $tglRegistrasi,
                 'tgl_input'      => now(),
             ]);
 
             MasterNomor::create([
                 'no_hp'        => $phone,
                 'donatur_id'   => $nextDnr,
-                'status_nomor' => 'aktif',
-                'wa_aktif'     => true,
-                'tgl_catat'    => now()->toDateString(),
+                'status_nomor' => $isDeadWbs ? 'salah' : 'aktif',
+                'wa_aktif'     => !$isDeadWbs,
+                'tgl_catat'    => $tglRegistrasi,
             ]);
 
             // Update transaksi TANPA-NOMOR jika nomor inputnya cocok
@@ -153,10 +157,20 @@ class HarpaDataController extends Controller
                 ]
             );
 
-            // Update transaksi yang memiliki judul ini
-            TransaksiDonasi::where('campaign_title_raw', trim($request->teks_asli))
-                ->whereNull('campaign_id')
-                ->update(['campaign_id' => $campaign->id]);
+            // Update transaksi yang memiliki judul ini (abaikan huruf besar-kecil & spasi berlebih)
+            $normTarget = $this->engine->normalizeCampaignTitle($request->teks_asli);
+            $matchingIds = TransaksiDonasi::whereNull('campaign_id')
+                ->whereNotNull('campaign_title_raw')
+                ->select('donasi_id', 'campaign_title_raw')
+                ->get()
+                ->filter(fn ($tx) => $this->engine->normalizeCampaignTitle($tx->campaign_title_raw) === $normTarget)
+                ->pluck('donasi_id')
+                ->all();
+
+            if (!empty($matchingIds)) {
+                TransaksiDonasi::whereIn('donasi_id', $matchingIds)
+                    ->update(['campaign_id' => $campaign->id]);
+            }
 
             return back()->with('success', "Judul \"{$request->teks_asli}\" berhasil dipetakan ke campaign \"{$campaign->title}\".");
         }
@@ -196,7 +210,7 @@ class HarpaDataController extends Controller
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            return redirect()->route('admin.harpa.papan_kerja')->with('error', 'Gagal menghapus transaksi: ' . $e->getMessage());
+            return redirect()->route('admin.harpa.papan_kerja')->with('error', 'Terjadi kendala saat menghapus transaksi. Silakan coba lagi.');
         }
     }
 
@@ -437,7 +451,7 @@ class HarpaDataController extends Controller
             Log::error('Harpa Import Donasi Error: ' . $e->getMessage(), [
                 'trace' => $e->getTraceAsString(),
             ]);
-            return back()->with('error', 'Gagal memproses file impor: ' . $e->getMessage());
+            return back()->with('error', 'Terjadi kendala saat memproses file impor. Pastikan format file valid atau hubungi administrator.');
         }
     }
 
@@ -512,7 +526,7 @@ class HarpaDataController extends Controller
             ]);
             return response()->json([
                 'status'  => 'ERROR',
-                'message' => 'Gagal membaca/memeriksa file: ' . $e->getMessage(),
+                'message' => 'Gagal membaca atau memeriksa file. Pastikan format file sesuai template.',
             ], 422);
         }
     }
@@ -549,7 +563,7 @@ class HarpaDataController extends Controller
             ]);
             return response()->json([
                 'status'  => 'ERROR',
-                'message' => 'Gagal menyimpan batch data: ' . $e->getMessage(),
+                'message' => 'Terjadi kendala saat menyimpan batch data. Silakan coba lagi.',
             ], 500);
         }
     }
@@ -597,7 +611,7 @@ class HarpaDataController extends Controller
 
             return response()->json([
                 'status'  => 'ERROR',
-                'message' => 'Gagal menghapus batch data: ' . $e->getMessage(),
+                'message' => 'Terjadi kendala saat menghapus batch data. Silakan coba lagi.',
             ], 500);
         }
     }
@@ -668,7 +682,7 @@ class HarpaDataController extends Controller
             return back()->with('error', $res['message'] ?? 'Gagal memproses data blast.');
         } catch (\Throwable $e) {
             Log::error('Harpa Import Blast Error: ' . $e->getMessage());
-            return back()->with('error', 'Gagal memproses file blast: ' . $e->getMessage());
+            return back()->with('error', 'Terjadi kendala saat memproses file blast. Pastikan format file valid.');
         }
     }
 
@@ -784,10 +798,11 @@ class HarpaDataController extends Controller
 
         DB::beginTransaction();
         try {
-            // Update MasterNomor jika ada
+            // Update MasterNomor jika ada (pakai kosakata standar: aktif / salah)
             $master = MasterNomor::find($phone);
             if ($master) {
                 $master->wa_aktif = $isWaAktif;
+                $master->status_nomor = $isWaAktif ? 'aktif' : 'salah';
                 if (!empty($request->catatan)) {
                     $master->catatan = $request->catatan;
                 }
@@ -831,13 +846,14 @@ class HarpaDataController extends Controller
 
         $segments = $this->engine->getRekapSegments($filterSegmen, $search);
 
-        // Agregasi jumlah per segmen
+        // Agregasi jumlah per segmen (samakan key dengan segmen dari engine)
         $counts = [
             'total'                  => count($segments),
             'AKTIF Donatur'          => 0,
             'AKTIF Pembaca'          => 0,
             'PANTAU Data Belum Cukup'=> 0,
-            'ARSIP Bermasalah'       => 0,
+            'BELUM PERNAH DI-BLAST'  => 0,
+            'ARSIP Nomor Bermasalah' => 0,
             'ARSIP Tidak Pernah Baca'=> 0,
             'ARSIP Berhenti Baca'    => 0,
             'ARSIP Nomor Tidak Valid'=> 0,
@@ -881,9 +897,18 @@ class HarpaDataController extends Controller
             default       => $this->engine->getKirimJumatList(),
         };
 
-        // Ambil riwayat blast untuk tanggal/batch ini
+        // Ambil status tracking internal CRM (terpisah dari raw_blast agar tidak mengotori waterfall)
         $batchLabel = $tab . '-' . $batchDate;
-        
+        $trackerRecords = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('harpa_daftar_kirim_tracker')) {
+            $trackerRecords = DB::table('harpa_daftar_kirim_tracker')
+                ->where('tab', $tab)
+                ->whereDate('batch_date', $batchDate)
+                ->get()
+                ->keyBy('no_hp');
+        }
+
+        // Riwayat resmi dari ekspor Everpro (hanya untuk tampilan referensi)
         $blastRecords = RawBlast::where(function($q) use ($batchDate, $batchLabel) {
             $q->whereDate('timestamp_blast', $batchDate)
               ->orWhere('batch_tarik', $batchLabel);
@@ -913,7 +938,17 @@ class HarpaDataController extends Controller
             }
 
             $status = 'PENDING';
-            if (isset($blastRecords[$phone])) {
+            if (isset($trackerRecords[$phone])) {
+                $trk = $trackerRecords[$phone];
+                $rawStatus = strtoupper((string) $trk->status);
+                if (in_array($rawStatus, ['READ', 'DELIVERED', 'FAILED', 'PENDING'], true)) {
+                    $status = $rawStatus;
+                }
+                if (!empty($trk->catatan_crm)) {
+                    $row['catatan'] = $trk->catatan_crm;
+                    $row['catatan_crm'] = $trk->catatan_crm;
+                }
+            } elseif (isset($blastRecords[$phone])) {
                 $rawStatus = strtoupper($blastRecords[$phone]->status);
                 if (str_contains($rawStatus, 'READ')) {
                     $status = 'READ';
@@ -1009,11 +1044,12 @@ class HarpaDataController extends Controller
 
         $phones = [];
         foreach ($rawPhones as $p) {
-            $cleaned = $this->engine->normalizePhoneNumber($p);
-            if ($cleaned) {
-                $phones[] = $cleaned;
+            $norm = MasterNomor::normalize((string) $p);
+            if ($norm['is_valid'] && !empty($norm['number'])) {
+                $phones[] = $norm['number'];
             }
         }
+        $phones = array_values(array_unique($phones));
 
         if (empty($phones)) {
             return response()->json([
@@ -1022,70 +1058,59 @@ class HarpaDataController extends Controller
             ], 422);
         }
 
+        // Pastikan tabel tracker terpisah tersedia (status tracker tidak boleh masuk raw_blast/waterfall)
+        if (!\Illuminate\Support\Facades\Schema::hasTable('harpa_daftar_kirim_tracker')) {
+            \Illuminate\Support\Facades\Schema::create('harpa_daftar_kirim_tracker', function (\Illuminate\Database\Schema\Blueprint $table) {
+                $table->id();
+                $table->string('no_hp', 32)->index();
+                $table->string('tab', 32)->default('jumat');
+                $table->date('batch_date')->index();
+                $table->string('status', 20)->default('PENDING');
+                $table->text('catatan_crm')->nullable();
+                $table->unsignedBigInteger('updated_by')->nullable();
+                $table->timestamps();
+                $table->unique(['no_hp', 'tab', 'batch_date'], 'hdk_tracker_unique');
+            });
+        }
+
         DB::beginTransaction();
         try {
-            if ($status === 'PENDING') {
-                // Hapus catatan blast hari/batch ini agar kembali berstatus pending
-                RawBlast::whereIn('receiver_number', $phones)
-                    ->where(function($q) use ($batchDate, $batchLabel) {
-                        $q->whereDate('timestamp_blast', $batchDate)
-                          ->orWhere('batch_tarik', $batchLabel);
-                    })->delete();
-
-                if ($tab === 'perkenalan') {
-                    RefPerkenalanTerkirim::whereIn('no_hp', $phones)
-                        ->whereDate('tgl_dikirim', $batchDate)
-                        ->delete();
-                }
+            $now = now();
+            if ($status === 'PENDING' && ($catatan === null || trim($catatan) === '')) {
+                DB::table('harpa_daftar_kirim_tracker')
+                    ->where('tab', $tab)
+                    ->whereDate('batch_date', $batchDate)
+                    ->whereIn('no_hp', $phones)
+                    ->delete();
             } else {
                 foreach ($phones as $phone) {
-                    $blast = RawBlast::where('receiver_number', $phone)
-                        ->where(function($q) use ($batchDate, $batchLabel) {
-                            $q->whereDate('timestamp_blast', $batchDate)
-                              ->orWhere('batch_tarik', $batchLabel);
-                        })->first();
+                    $existing = DB::table('harpa_daftar_kirim_tracker')
+                        ->where('no_hp', $phone)
+                        ->where('tab', $tab)
+                        ->whereDate('batch_date', $batchDate)
+                        ->first();
 
-                    if ($blast) {
-                        $blast->status = $status;
-                        $blast->save();
+                    $payload = [
+                        'status'      => $status,
+                        'updated_by'  => Auth::id(),
+                        'updated_at'  => $now,
+                    ];
+                    if ($catatan !== null) {
+                        $payload['catatan_crm'] = trim($catatan);
+                    }
+
+                    if ($existing) {
+                        DB::table('harpa_daftar_kirim_tracker')
+                            ->where('id', $existing->id)
+                            ->update($payload);
                     } else {
-                        RawBlast::create([
-                            'receiver_number' => $phone,
-                            'broadcast_id'    => 'TRACKER_' . strtoupper($tab) . '_' . date('Ymd', strtotime($batchDate)),
-                            'message_id'      => 'TRK_' . uniqid(),
-                            'status'          => $status,
-                            'timestamp_blast' => \Carbon\Carbon::parse($batchDate)->setTime(now()->hour, now()->minute, now()->second),
-                            'batch_tarik'     => $batchLabel,
-                            'raw_json'        => [
-                                'source'     => 'daftar_kirim_tracker',
-                                'tab'        => $tab,
-                                'user_id'    => Auth::id(),
-                                'user_name'  => Auth::user()?->name ?? 'Admin CRM',
-                                'catatan'    => $catatan,
-                                'updated_at' => now()->toDateTimeString(),
-                            ],
-                        ]);
+                        DB::table('harpa_daftar_kirim_tracker')->insert(array_merge($payload, [
+                            'no_hp'      => $phone,
+                            'tab'        => $tab,
+                            'batch_date' => $batchDate,
+                            'created_at' => $now,
+                        ]));
                     }
-
-                    if ($tab === 'perkenalan' && in_array($status, ['DELIVERED', 'READ'])) {
-                        RefPerkenalanTerkirim::firstOrCreate(
-                            ['no_hp' => $phone],
-                            [
-                                'tgl_dikirim'  => $batchDate,
-                                'broadcast_id' => 'MANUAL_PERKENALAN_' . date('Ymd', strtotime($batchDate)),
-                                'catatan'      => $catatan ?: 'Dikenalkan via Tracker Alur D',
-                            ]
-                        );
-                    }
-
-                    MasterNomor::firstOrCreate(
-                        ['no_hp' => $phone],
-                        [
-                            'wa_aktif'     => true,
-                            'diperiksa_at' => now(),
-                            'sumber_cek'   => 'manual_tracker',
-                        ]
-                    );
                 }
             }
 
@@ -1093,17 +1118,19 @@ class HarpaDataController extends Controller
 
             return response()->json([
                 'success'       => true,
-                'message'       => count($phones) . ' nomor berhasil diupdate ke status ' . $status,
+                'message'       => count($phones) . ' nomor berhasil diupdate ke status ' . $status . ' (catatan kerja CRM, tidak mengubah riwayat resmi Everpro).',
                 'status'        => $status,
                 'updated_count' => count($phones),
                 'phones'        => $phones,
             ]);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Error updateDaftarKirimStatus: ' . $e->getMessage());
+            Log::error('Error updateDaftarKirimStatus: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal memperbarui status: ' . $e->getMessage()
+                'message' => 'Terjadi kendala saat memperbarui status pengiriman. Silakan coba lagi atau hubungi administrator.'
             ], 500);
         }
     }
@@ -1386,6 +1413,13 @@ class HarpaDataController extends Controller
         $oldNumber = $request->input('no_hp_lama');
         $picCrm = $request->input('pic_crm') ?: 'Staff CRM';
 
+        // Cegah memindahkan nomor yang sudah dimiliki donatur lain tanpa peringatan
+        $existingOwner = \App\Models\Harpa\MasterNomor::with('donatur')->find($cleanNewNumber);
+        if ($existingOwner && !empty($existingOwner->donatur_id) && $existingOwner->donatur_id !== $donatur->donatur_id) {
+            $ownerName = $existingOwner->donatur?->nama_lengkap ?? '-';
+            return back()->with('error', "Nomor {$cleanNewNumber} sudah terdaftar milik donatur lain ({$existingOwner->donatur_id} - {$ownerName}). Pembaruan dibatalkan agar nomor donatur tidak tertukar.");
+        }
+
         \Illuminate\Support\Facades\DB::beginTransaction();
         try {
             // Perbarui data donatur
@@ -1395,21 +1429,22 @@ class HarpaDataController extends Controller
             }
             $donatur->save();
 
-            // Tandai nomor lama sebagai non-aktif
+            // Tandai nomor lama memakai kosakata referensi web: 'salah' (jika mati) atau 'lama' (jika diganti)
             $oldMaster = \App\Models\Harpa\MasterNomor::find($oldNumber);
             if ($oldMaster) {
+                $wasDead = !$oldMaster->wa_aktif || in_array(strtolower((string) $oldMaster->status_nomor), ['salah', 'dead', 'invalid', 'not_wa'], true);
                 $oldMaster->wa_aktif = false;
-                $oldMaster->status_nomor = 'DEAD';
+                $oldMaster->status_nomor = $wasDead ? 'salah' : 'lama';
                 $oldMaster->catatan = 'Digantikan oleh ' . $cleanNewNumber . ' (' . $picCrm . ')';
                 $oldMaster->save();
             }
 
-            // Daftarkan nomor baru
+            // Daftarkan nomor baru dengan kosakata standar 'aktif'
             \App\Models\Harpa\MasterNomor::updateOrCreate(
                 ['no_hp' => $cleanNewNumber],
                 [
                     'donatur_id'   => $donatur->donatur_id,
-                    'status_nomor' => 'ACTIVE',
+                    'status_nomor' => 'aktif',
                     'wa_aktif'     => true,
                     'tgl_catat'    => now()->toDateString(),
                     'catatan'      => $request->input('catatan') ?: 'Nomor baru hasil reaktivasi CRM',
@@ -1420,7 +1455,8 @@ class HarpaDataController extends Controller
             return back()->with('success', "Nomor donatur {$donatur->nama_lengkap} ({$donatur->donatur_id}) berhasil diperbarui menjadi {$cleanNewNumber}.");
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\DB::rollBack();
-            return back()->with('error', 'Gagal memperbarui nomor: ' . $e->getMessage());
+            Log::error('Gagal updateNomorBaru: ' . $e->getMessage());
+            return back()->with('error', 'Terjadi kendala saat memperbarui nomor donatur. Silakan coba lagi.');
         }
     }
 
@@ -1613,7 +1649,7 @@ class HarpaDataController extends Controller
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            return back()->with('error', 'Gagal membuat file export Excel: ' . $e->getMessage());
+            return back()->with('error', 'Terjadi kendala saat membuat file export Excel. Silakan coba lagi atau hubungi administrator.');
         }
     }
 

@@ -53,7 +53,10 @@ class HarpaSetting extends Model
             'threshold_days_fresh'               => ['30', 'Batas hari donasi pertama/terakhir untuk FRESH'],
             'threshold_days_potential_vs_dormant'=> ['180', 'Batas hari terakhir donasi POTENTIAL vs DORMANT'],
             'window_rfm_months'                  => ['12', 'Jendela periode analisis RFM (bulan)'],
-            'donasi_terakhir_max_bulan'          => ['0', 'Filter opsional batas donasi terakhir AKTIF Donatur (0 = semua donasi success sesuai SOP)'],
+            'rfm_reference_month'                => ['', 'Bulan terakhir acuan hitung RFM format YYYY-MM (kosong = bulan berjalan)'],
+            'threshold_aktif_min_freq'           => ['1', 'Minimal frekuensi donasi untuk kategori AKTIF'],
+            'threshold_loyal_min_freq'           => ['3', 'Minimal frekuensi donasi untuk kategori LOYAL'],
+            'donasi_terakhir_max_bulan'          => ['3', 'Jendela bulan donasi WA terakhir untuk AKTIF Donatur (0 = semua donasi WA success)'],
         ];
 
         foreach ($defaults as $key => [$val, $desc]) {

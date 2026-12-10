@@ -17,9 +17,7 @@ class DatabaseSeeder extends Seeder
     {
         // 1. Offices
         $offices = [
-            ['name' => 'Pusat Jakarta', 'address' => 'Jl. Sudirman No. 1, Jakarta Pusat', 'status' => 'Aktif'],
-            ['name' => 'Cabang Bandung', 'address' => 'Jl. Asia Afrika No. 10, Bandung', 'status' => 'Aktif'],
-            ['name' => 'Cabang Surabaya', 'address' => 'Jl. Tunjungan No. 5, Surabaya', 'status' => 'Aktif']
+            ['name' => 'Kantor Pusat Harpa', 'address' => 'Kantor Pusat Yayasan Harpa Indonesia Madani', 'status' => 'Aktif'],
         ];
         foreach ($offices as $office) {
             \App\Models\Office::updateOrCreate(['name' => $office['name']], $office);
@@ -279,10 +277,10 @@ class DatabaseSeeder extends Seeder
         $commonPassword = bcrypt('password123');
 
         $admin = \App\Models\User::updateOrCreate(
-            ['email' => 'admin@humanity.org'],
+            ['email' => 'admin@harpa.id'],
             [
-                'name' => 'Admin Humanity',
-                'username' => 'admin',
+                'name' => 'Super Admin Harpa',
+                'username' => 'admin_harpa',
                 'password' => $commonPassword,
                 'role' => 'admin',
                 'office_id' => 1
@@ -290,10 +288,10 @@ class DatabaseSeeder extends Seeder
         );
 
         \App\Models\User::updateOrCreate(
-            ['email' => 'operator@humanity.org'],
+            ['email' => 'operator@harpa.id'],
             [
-                'name' => 'Siti Admin Data Entry',
-                'username' => 'operator',
+                'name' => 'Operator Data Entry Harpa',
+                'username' => 'operator_harpa',
                 'password' => $commonPassword,
                 'role' => 'operator',
                 'office_id' => 1
@@ -301,10 +299,10 @@ class DatabaseSeeder extends Seeder
         );
 
         \App\Models\User::updateOrCreate(
-            ['email' => 'finance@humanity.org'],
+            ['email' => 'finance@harpa.id'],
             [
-                'name' => 'Rina Staff Keuangan',
-                'username' => 'finance',
+                'name' => 'Staff Keuangan Harpa',
+                'username' => 'finance_harpa',
                 'password' => $commonPassword,
                 'role' => 'finance',
                 'office_id' => 1
@@ -312,10 +310,10 @@ class DatabaseSeeder extends Seeder
         );
 
         \App\Models\User::updateOrCreate(
-            ['email' => 'program@humanity.org'],
+            ['email' => 'program@harpa.id'],
             [
-                'name' => 'Fajri Manager Program',
-                'username' => 'program',
+                'name' => 'Manager Program Harpa',
+                'username' => 'program_harpa',
                 'password' => $commonPassword,
                 'role' => 'program_manager',
                 'office_id' => 1
@@ -323,10 +321,10 @@ class DatabaseSeeder extends Seeder
         );
 
         \App\Models\User::updateOrCreate(
-            ['email' => 'crm@humanity.org'],
+            ['email' => 'crm@harpa.id'],
             [
-                'name' => 'Dwi Staff CRM Telemarketing',
-                'username' => 'crm',
+                'name' => 'Staff CRM Harpa',
+                'username' => 'crm_harpa',
                 'password' => $commonPassword,
                 'role' => 'crm_staff',
                 'office_id' => 1
@@ -334,10 +332,10 @@ class DatabaseSeeder extends Seeder
         );
 
         $staff = \App\Models\User::updateOrCreate(
-            ['email' => 'petugas@humanity.org'],
+            ['email' => 'petugas@harpa.id'],
             [
-                'name' => 'Budi Petugas Lapangan',
-                'username' => 'petugas',
+                'name' => 'Petugas Lapangan Harpa',
+                'username' => 'petugas_harpa',
                 'password' => $commonPassword,
                 'role' => 'field_worker',
                 'office_id' => 1
@@ -345,10 +343,10 @@ class DatabaseSeeder extends Seeder
         );
 
         $donor = \App\Models\User::updateOrCreate(
-            ['email' => 'donatur@humanity.org'],
+            ['email' => 'donatur@harpa.id'],
             [
-                'name' => 'Ahmad Donatur',
-                'username' => 'donatur',
+                'name' => 'Donatur Publik Harpa',
+                'username' => 'donatur_harpa',
                 'password' => $commonPassword,
                 'role' => 'user',
                 'office_id' => 1
@@ -440,11 +438,11 @@ class DatabaseSeeder extends Seeder
         $manager = \App\Models\Karyawan::updateOrCreate(
             ['karyawan_code' => 'KRY-001'],
             [
-                'nama_lengkap' => 'Budi Santoso, S.E.',
+                'nama_lengkap' => 'Manajer Operasional Harpa',
                 'jabatan' => 'Branch Manager',
                 'no_hp' => '081234567890',
-                'email' => 'budi.santoso@humanity.org',
-                'alamat' => 'Jl. Sudirman No. 45, Jakarta Pusat',
+                'email' => 'manager@harpa.id',
+                'alamat' => 'Kantor Pusat Yayasan Harpa Indonesia Madani',
                 'status' => 'Aktif',
                 'office_id' => 1,
                 'parent_id' => null,
@@ -454,13 +452,13 @@ class DatabaseSeeder extends Seeder
         $supervisor = \App\Models\Karyawan::updateOrCreate(
             ['karyawan_code' => 'KRY-002'],
             [
-                'nama_lengkap' => 'Siti Nurhaliza, M.M.',
+                'nama_lengkap' => 'Supervisor Lapangan Harpa',
                 'jabatan' => 'Supervisor Lapangan',
                 'no_hp' => '082198765432',
-                'email' => 'siti.nurhaliza@humanity.org',
-                'alamat' => 'Jl. Asia Afrika No. 88, Bandung',
+                'email' => 'supervisor@harpa.id',
+                'alamat' => 'Kantor Pusat Yayasan Harpa Indonesia Madani',
                 'status' => 'Aktif',
-                'office_id' => 2,
+                'office_id' => 1,
                 'parent_id' => $manager->id,
             ]
         );
@@ -468,13 +466,13 @@ class DatabaseSeeder extends Seeder
         \App\Models\Karyawan::updateOrCreate(
             ['karyawan_code' => 'KRY-003'],
             [
-                'nama_lengkap' => 'Ahmad Rifa\'i',
+                'nama_lengkap' => 'Staf Operasional Harpa',
                 'jabatan' => 'Staf Operasional',
                 'no_hp' => '085712344321',
-                'email' => 'ahmad.rifai@humanity.org',
-                'alamat' => 'Jl. Pemuda No. 12, Surabaya',
+                'email' => 'operasional@harpa.id',
+                'alamat' => 'Kantor Pusat Yayasan Harpa Indonesia Madani',
                 'status' => 'Aktif',
-                'office_id' => 3,
+                'office_id' => 1,
                 'parent_id' => $supervisor->id,
             ]
         );

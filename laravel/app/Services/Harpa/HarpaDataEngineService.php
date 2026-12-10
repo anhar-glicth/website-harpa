@@ -4,6 +4,7 @@ namespace App\Services\Harpa;
 
 use App\Models\Campaign;
 use App\Models\Donation;
+use App\Models\DonorBadge;
 use App\Models\PaymentVia;
 use App\Models\User;
 use App\Models\Harpa\HarpaSetting;
@@ -226,6 +227,81 @@ class HarpaDataEngineService
 
 
     /**
+     * Normalisasi judul campaign untuk pencocokan alias (abaikan beda huruf besar-kecil & spasi berlebih).
+     */
+    public function normalizeCampaignTitle(?string $title): string
+    {
+        return mb_strtolower(trim((string) preg_replace('/\s+/', ' ', (string) ($title ?? ''))));
+    }
+
+    /**
+     * Helper normalisasi nomor HP yang mengembalikan string nomor bersih atau null jika tidak valid.
+     */
+    public function normalizePhoneNumber(?string $rawNumber): ?string
+    {
+        $norm = MasterNomor::normalize($rawNumber);
+        return ($norm['is_valid'] && !empty($norm['number'])) ? $norm['number'] : null;
+    }
+
+    /**
+     * Parsing nominal donasi secara akurat (menangani format "Rp50.000", "50.000", "50.000,00", "50,000.00", dll).
+     * Mencegah bug "Rp50.000" terbaca menjadi 50.
+     */
+    public function parseAmountString($raw): float
+    {
+        if (is_int($raw) || is_float($raw)) {
+            return max(0.0, (float) $raw);
+        }
+
+        $str = trim((string) ($raw ?? ''));
+        if ($str === '') {
+            return 0.0;
+        }
+
+        // Buang simbol mata uang, spasi, strip penutup (misal "Rp 50.000,-"), sisakan digit, titik, koma
+        $clean = preg_replace('/[^0-9.,]/', '', $str);
+        $clean = trim((string) $clean, '.,');
+        if ($clean === '') {
+            return 0.0;
+        }
+
+        $hasDot = str_contains($clean, '.');
+        $hasComma = str_contains($clean, ',');
+
+        if ($hasDot && $hasComma) {
+            // Pemisah terakhir adalah desimal, yang satunya pemisah ribuan
+            $lastDot = strrpos($clean, '.');
+            $lastComma = strrpos($clean, ',');
+            if ($lastComma > $lastDot) {
+                // Format Indonesia: 1.250.000,50
+                $clean = str_replace('.', '', $clean);
+                $clean = str_replace(',', '.', $clean);
+            } else {
+                // Format Inggris: 1,250,000.50
+                $clean = str_replace(',', '', $clean);
+            }
+        } elseif ($hasDot) {
+            // Jika pola ribuan (50.000 atau 1.250.000), buang semua titik
+            if (preg_match('/^\d{1,3}(\.\d{3})+$/', $clean)) {
+                $clean = str_replace('.', '', $clean);
+            } elseif (substr_count($clean, '.') > 1) {
+                $clean = str_replace('.', '', $clean);
+            }
+        } elseif ($hasComma) {
+            // Jika pola ribuan (50,000 atau 1,250,000), buang koma; jika 1 koma desimal (50000,50), ubah ke titik
+            if (preg_match('/^\d{1,3}(,\d{3})+$/', $clean)) {
+                $clean = str_replace(',', '', $clean);
+            } elseif (substr_count($clean, ',') > 1) {
+                $clean = str_replace(',', '', $clean);
+            } else {
+                $clean = str_replace(',', '.', $clean);
+            }
+        }
+
+        return is_numeric($clean) ? max(0.0, (float) $clean) : 0.0;
+    }
+
+    /**
      * Validasi kecocokan header file terhadap 9 kolom template donasi Harpa.
      * Kolom wajib yang tidak ditemukan memicu early stop (COLUMN_MISMATCH);
      * kolom opsional yang absen atau kolom tambahan asing dicatat sebagai warning non-blocking.
@@ -380,7 +456,13 @@ class HarpaDataEngineService
             ? RawWa::pluck('transaksi_id')->flip()->all()
             : RawFhIm::where('sumber', $source)->pluck('invoice_id')->flip()->all();
 
-        $aliasMap = RefCampaignAlias::pluck('campaign_id', 'teks_asli')->all();
+        $aliasMap = [];
+        foreach (RefCampaignAlias::select('teks_asli', 'campaign_id')->get() as $aliasRow) {
+            $normAlias = $this->normalizeCampaignTitle($aliasRow->teks_asli);
+            if ($normAlias !== '' && !isset($aliasMap[$normAlias])) {
+                $aliasMap[$normAlias] = $aliasRow->campaign_id;
+            }
+        }
         $allCampaigns = Campaign::select('id', 'title', 'status')->get();
         $validCampaignIds = array_flip($allCampaigns->pluck('id')->all());
         $existingNomorMap = MasterNomor::pluck('donatur_id', 'no_hp')->all();
@@ -389,6 +471,7 @@ class HarpaDataEngineService
         $batchTarik = strtolower($source) . '-' . $periode . '-' . date('YmdHis');
         $parsedRows = [];
         $unregisteredNumbers = [];
+        $unregisteredFirstDates = [];
         $unmappedCampaigns = [];
         $duplicateInvoices = [];
         $dateErrors = [];
@@ -444,11 +527,13 @@ class HarpaDataEngineService
             }
 
             $rawCampaign = trim((string)($r[$campCol] ?? ''));
-            $resolvedCampaignId = $aliasMap[$rawCampaign] ?? null;
+            $normCampaign = $this->normalizeCampaignTitle($rawCampaign);
+            $resolvedCampaignId = $normCampaign !== '' ? ($aliasMap[$normCampaign] ?? null) : null;
 
             if (!$resolvedCampaignId && $rawCampaign !== '') {
                 foreach ($allCampaigns as $camp) {
-                    if (stripos($camp->title, $rawCampaign) !== false) {
+                    $normCampTitle = $this->normalizeCampaignTitle($camp->title);
+                    if ($normCampTitle !== '' && ($normCampTitle === $normCampaign || str_contains($normCampTitle, $normCampaign))) {
                         $resolvedCampaignId = $camp->id;
                         break;
                     }
@@ -463,8 +548,16 @@ class HarpaDataEngineService
             if ($isPhoneValid) {
                 if (isset($existingNomorMap[$cleanPhone])) {
                     $donaturId = $existingNomorMap[$cleanPhone];
-                } elseif (!isset($unregisteredNumbers[$cleanPhone])) {
-                    $unregisteredNumbers[$cleanPhone] = $rawName;
+                } else {
+                    if (!isset($unregisteredNumbers[$cleanPhone])) {
+                        $unregisteredNumbers[$cleanPhone] = $rawName;
+                    }
+                    if ($parsedDate) {
+                        $txDateStr = $parsedDate->toDateString();
+                        if (!isset($unregisteredFirstDates[$cleanPhone]) || $txDateStr < $unregisteredFirstDates[$cleanPhone]) {
+                            $unregisteredFirstDates[$cleanPhone] = $txDateStr;
+                        }
+                    }
                 }
             } else {
                 $donaturId = 'TANPA-NOMOR';
@@ -472,7 +565,7 @@ class HarpaDataEngineService
 
             $rawAmount = $r[$amountCol] ?? 0;
             $rawUnique = $uniqueCol >= 0 ? ($r[$uniqueCol] ?? 0) : 0;
-            $amount = (float) preg_replace('/[^0-9.]/', '', (string)$rawAmount);
+            $amount = $this->parseAmountString($rawAmount);
             $uniqueCode = (int) preg_replace('/[^0-9]/', '', (string)$rawUnique);
             $total = $amount + $uniqueCode;
 
@@ -510,9 +603,10 @@ class HarpaDataEngineService
             'batch_tarik'          => $batchTarik,
             'first_id'             => $firstId,
             'last_id'              => $lastId,
-            'parsed_rows'          => $parsedRows,
-            'unregistered_numbers' => $unregisteredNumbers,
-            'unmapped_campaigns'   => $unmappedCampaigns,
+            'parsed_rows'              => $parsedRows,
+            'unregistered_numbers'     => $unregisteredNumbers,
+            'unregistered_first_dates' => $unregisteredFirstDates,
+            'unmapped_campaigns'       => $unmappedCampaigns,
             'duplicate_invoices'   => $duplicateInvoices,
             'date_errors'          => $dateErrors,
             'tanpa_nomor_count'    => $tanpaNomorCount,
@@ -532,10 +626,19 @@ class HarpaDataEngineService
         array &$existingNomorMap,
         array &$validDonaturIds,
         string $todayStr,
-        string $nowStr
+        string $nowStr,
+        array $firstDatesByPhone = []
     ): void {
         if (empty($unregisteredNumbers)) {
             return;
+        }
+
+        // Cek nomor yang sebelumnya sudah pernah ditandai mati di hasil WBS Pro (raw_cek_wa)
+        $deadPhonesMap = [];
+        foreach (array_chunk(array_keys($unregisteredNumbers), 500) as $phoneChunk) {
+            foreach (RawCekWa::where('is_wa_aktif', false)->whereIn('no_hp', $phoneChunk)->pluck('no_hp') as $deadPhone) {
+                $deadPhonesMap[$deadPhone] = true;
+            }
         }
 
         $lastDonatur = MasterDonatur::where('donatur_id', 'like', 'DNR%')
@@ -549,12 +652,15 @@ class HarpaDataEngineService
 
         foreach ($unregisteredNumbers as $phone => $name) {
             $nextDnr = 'DNR' . str_pad((string) $nextDnrNum++, 6, '0', STR_PAD_LEFT);
+            $tglRegistrasi = $firstDatesByPhone[$phone] ?? $todayStr;
+            $isDeadWbs = isset($deadPhonesMap[$phone]);
+
             $donaturInserts[] = [
                 'donatur_id'     => $nextDnr,
                 'no_hp'          => $phone,
                 'nama_lengkap'   => $name,
                 'is_aktif'       => true,
-                'tgl_registrasi' => $todayStr,
+                'tgl_registrasi' => $tglRegistrasi,
                 'tgl_input'      => $nowStr,
                 'created_at'     => $nowStr,
                 'updated_at'     => $nowStr,
@@ -563,9 +669,9 @@ class HarpaDataEngineService
             $nomorInserts[] = [
                 'no_hp'        => $phone,
                 'donatur_id'   => $nextDnr,
-                'status_nomor' => 'aktif',
-                'wa_aktif'     => true,
-                'tgl_catat'    => $todayStr,
+                'status_nomor' => $isDeadWbs ? 'salah' : 'aktif',
+                'wa_aktif'     => !$isDeadWbs,
+                'tgl_catat'    => $tglRegistrasi,
                 'created_at'   => $nowStr,
                 'updated_at'   => $nowStr,
             ];
@@ -785,7 +891,7 @@ class HarpaDataEngineService
                 $validDonaturIds['DNR-ERR'] = true;
                 $existingNomorMap = $parsed['existing_nomor_map'];
 
-                $this->registerNewDonorsBatch($parsed['unregistered_numbers'], $existingNomorMap, $validDonaturIds, $todayStr, $nowStr);
+                $this->registerNewDonorsBatch($parsed['unregistered_numbers'], $existingNomorMap, $validDonaturIds, $todayStr, $nowStr, $parsed['unregistered_first_dates'] ?? []);
 
                 $txPrefix = $source . '-';
                 $lastTx = TransaksiDonasi::where('donasi_id', 'like', $txPrefix . '%')
@@ -897,7 +1003,7 @@ class HarpaDataEngineService
             $validDonaturIds['DNR-ERR'] = true;
             $existingNomorMap = $parsed['existing_nomor_map'];
 
-            $this->registerNewDonorsBatch($parsed['unregistered_numbers'], $existingNomorMap, $validDonaturIds, $todayStr, $nowStr);
+            $this->registerNewDonorsBatch($parsed['unregistered_numbers'], $existingNomorMap, $validDonaturIds, $todayStr, $nowStr, $parsed['unregistered_first_dates'] ?? []);
             DB::commit();
         } catch (\Throwable $e) {
             DB::rollBack();
@@ -1537,7 +1643,10 @@ class HarpaDataEngineService
 
                     if (count($cekWaInserts) >= 500) {
                         RawCekWa::insert($cekWaInserts);
-                        MasterNomor::whereIn('no_hp', array_keys($deadPhones))->update(['wa_aktif' => false]);
+                        MasterNomor::whereIn('no_hp', array_keys($deadPhones))->update([
+                            'wa_aktif'     => false,
+                            'status_nomor' => 'salah',
+                        ]);
                         $cekWaInserts = [];
                         $deadPhones = [];
                     }
@@ -1546,7 +1655,10 @@ class HarpaDataEngineService
 
             if (!empty($cekWaInserts)) {
                 RawCekWa::insert($cekWaInserts);
-                MasterNomor::whereIn('no_hp', array_keys($deadPhones))->update(['wa_aktif' => false]);
+                MasterNomor::whereIn('no_hp', array_keys($deadPhones))->update([
+                    'wa_aktif'     => false,
+                    'status_nomor' => 'salah',
+                ]);
             }
 
             DB::commit();
@@ -1583,7 +1695,7 @@ class HarpaDataEngineService
         $thFailedBeruntun = (int) HarpaSetting::get('threshold_failed_beruntun', 2);
         $thRead0 = (int) HarpaSetting::get('threshold_total_blast_read0', 3);
         $thBlastSejakRead = (int) HarpaSetting::get('threshold_blast_sejak_read', 3);
-        $maxBulanDonasi = (int) HarpaSetting::get('donasi_terakhir_max_bulan', 0);
+        $maxBulanDonasi = (int) HarpaSetting::get('donasi_terakhir_max_bulan', 3);
 
         // 1. Cek Validitas Format Nomor (Langkah 1 Waterfall)
         if (!$norm['is_valid']) {
@@ -1649,8 +1761,12 @@ class HarpaDataEngineService
             }
         }
 
-        // 3. Metrik Donasi
+        // 3. Metrik Donasi (AKTIF Donatur hanya dihitung dari donasi WA success, bukan FH/IM)
         $donasiQuery = TransaksiDonasi::where('status_bayar', 'success')
+            ->where(function ($q) {
+                $q->where('sumber_data', 'WA')
+                    ->orWhere('channel_donasi', 'wa');
+            })
             ->where(function($q) use ($phone, $donaturId) {
                 if ($donaturId) {
                     $q->where('donatur_id', $donaturId)->orWhere('no_hp_input', $phone);
@@ -1660,7 +1776,9 @@ class HarpaDataEngineService
             });
 
         if ($maxBulanDonasi > 0) {
-            $donasiQuery->where('tanggal', '>=', now()->subMonths($maxBulanDonasi)->toDateString());
+            // Sejak tanggal 1, N bulan sebelum bulan berjalan (aturan jalur blast 30 Nov)
+            $cutoffDate = now()->startOfMonth()->subMonths($maxBulanDonasi)->toDateString();
+            $donasiQuery->where('tanggal', '>=', $cutoffDate);
         }
 
         $donasiList = $donasiQuery->orderBy('tanggal', 'desc')->get();
@@ -1670,19 +1788,25 @@ class HarpaDataEngineService
         $tglDonasiTerakhir = $donasiList->first()?->tanggal;
 
         // 4. WATERFALL KEPUTUSAN (Aturan pertama yang cocok yang dipakai)
-        $segmen = 'PANTAU Data Belum Cukup';
-        $jadwal = 'BLAST JUMAT (PANTAU)';
-        $alasan = "Riwayat blast ({$totalBlast}x) belum mencukupi untuk keputusan segmen tetap.";
+        if ($totalBlast === 0) {
+            $segmen = 'BELUM PERNAH DI-BLAST';
+            $jadwal = 'MENUNGGU PERKENALAN';
+            $alasan = 'Nomor belum pernah dikirimi blast (tidak dihitung PANTAU).';
+        } else {
+            $segmen = 'PANTAU Data Belum Cukup';
+            $jadwal = 'BLAST JUMAT (PANTAU)';
+            $alasan = "Riwayat blast ({$totalBlast}x) belum mencukupi untuk keputusan segmen tetap.";
+        }
 
         if ($pernahDonasi) {
-            // Langkah 2: Pernah Donasi -> AKTIF Donatur
+            // Langkah 2: Pernah Donasi WA dalam jendela aktif -> AKTIF Donatur
             $segmen = 'AKTIF Donatur';
             if ($failedBeruntun >= $thFailedBeruntun) {
                 $jadwal = 'BLAST JUMAT – CEK NOMOR';
-                $alasan = "Pernah berdonasi total Rp " . number_format($totalDonasi, 0, ',', '.') . " ({$donasiCount}x), namun gagal terkirim {$failedBeruntun}x berturut-turut di ujung riwayat. Perlu verifikasi nomor.";
+                $alasan = "Donasi WA aktif total Rp " . number_format($totalDonasi, 0, ',', '.') . " ({$donasiCount}x), namun gagal terkirim {$failedBeruntun}x berturut-turut di ujung riwayat. Perlu verifikasi nomor.";
             } else {
                 $jadwal = 'BLAST JUMAT';
-                $alasan = "Pernah berdonasi total Rp " . number_format($totalDonasi, 0, ',', '.') . " ({$donasiCount}x transaksi).";
+                $alasan = "Donasi WA aktif total Rp " . number_format($totalDonasi, 0, ',', '.') . " ({$donasiCount}x transaksi).";
             }
         } elseif ($failedBeruntun >= $thFailedBeruntun) {
             // Langkah 3: failed_beruntun >= 2 -> ARSIP Nomor Bermasalah
@@ -1708,7 +1832,8 @@ class HarpaDataEngineService
         }
 
         if (!$waAktif) {
-            $alasan .= " [PERINGATAN: Nomor tercatat mati di WhatsApp dari hasil WBS Pro]";
+            $jadwal = 'BERHENTI';
+            $alasan .= " [NOMOR MATI: Tercatat tidak aktif di WhatsApp hasil WBS Pro]";
         }
 
         return [
@@ -1767,23 +1892,32 @@ class HarpaDataEngineService
      */
 
     /**
-     * 1. KIRIM_JUMAT: segmen AKTIF Donatur, nomor wa_aktif = 1.
+     * 1. KIRIM_JUMAT: segmen AKTIF Donatur + PANTAU Data Belum Cukup, nomor wa_aktif = 1.
      */
     public function getKirimJumatList(): array
     {
-        $all = $this->getRekapSegments('AKTIF Donatur');
-        return array_values(array_filter($all, fn($item) => $item['wa_aktif'] === true));
+        $aktif = $this->getRekapSegments('AKTIF Donatur');
+        $pantau = $this->getRekapSegments('PANTAU Data Belum Cukup');
+        $merged = array_merge($aktif, $pantau);
+        return array_values(array_filter($merged, fn($item) => $item['wa_aktif'] === true));
     }
 
     /**
-     * 2. KIRIM_PAYDAY: segmen AKTIF Pembaca dan PANTAU, nomor wa_aktif = 1.
+     * 2. KIRIM_PAYDAY: segmen AKTIF Pembaca saja (bukan PANTAU, bukan yang masih masa uji perkenalan), nomor wa_aktif = 1.
      */
     public function getKirimPaydayList(): array
     {
+        $graceDays = (int) HarpaSetting::get('perkenalan_grace_days', 28);
+        $thresholdDate = now()->subDays($graceDays)->toDateString();
+        $inGracePhones = array_flip(
+            RefPerkenalanTerkirim::where('tgl_dikirim', '>=', $thresholdDate)->pluck('no_hp')->all()
+        );
+
         $pembaca = $this->getRekapSegments('AKTIF Pembaca');
-        $pantau = $this->getRekapSegments('PANTAU Data Belum Cukup');
-        $merged = array_merge($pembaca, $pantau);
-        return array_values(array_filter($merged, fn($item) => $item['wa_aktif'] === true));
+        return array_values(array_filter(
+            $pembaca,
+            fn($item) => $item['wa_aktif'] === true && !isset($inGracePhones[$item['no_hp']])
+        ));
     }
 
     /**
@@ -1859,14 +1993,15 @@ class HarpaDataEngineService
 
         $introduced = RefPerkenalanTerkirim::where('tgl_dikirim', '>=', $thresholdDate)->get();
         $jumatListPhones = array_column($this->getKirimJumatList(), 'no_hp');
-        $jumatPhoneMap = array_flip($jumatListPhones);
+        $paydayListPhones = array_column($this->getKirimPaydayList(), 'no_hp');
+        $excludedPhoneMap = array_flip(array_merge($jumatListPhones, $paydayListPhones));
 
         $results = [];
         foreach ($introduced as $intro) {
             $phone = $intro->no_hp;
 
-            // Jangan masukkan jika sudah ada di KIRIM_JUMAT
-            if (isset($jumatPhoneMap[$phone])) {
+            // Satu nomor hanya boleh ada di satu daftar kirim
+            if (isset($excludedPhoneMap[$phone])) {
                 continue;
             }
 
@@ -1933,33 +2068,63 @@ class HarpaDataEngineService
     public function getLaporanHitungDonatur(): array
     {
         $donaturs = MasterDonatur::realDonors()->with(['transaksiSukses', 'nomor'])->get();
-        $now = Carbon::now();
+        $activeBadges = DonorBadge::activeOrdered();
 
+        $thAktifFreq = (int) HarpaSetting::get('threshold_aktif_min_freq', 1);
+        $thLoyalFreq = (int) HarpaSetting::get('threshold_loyal_min_freq', 3);
         $thChampFreq = (int) HarpaSetting::get('threshold_champion_min_freq', 3);
         $thChampAmount = (float) HarpaSetting::get('threshold_champion_min_amount', 1000000);
         $thChampDays = (int) HarpaSetting::get('threshold_days_champion_vs_at_risk', 90);
         $thFreshDays = (int) HarpaSetting::get('threshold_days_fresh', 30);
         $thPotentialDays = (int) HarpaSetting::get('threshold_days_potential_vs_dormant', 180);
         $windowMonths = (int) HarpaSetting::get('window_rfm_months', 12);
+        $refMonthRaw = trim((string) HarpaSetting::get('rfm_reference_month', ''));
+
+        $refDate = Carbon::now()->endOfDay();
+        if (preg_match('/^\d{4}-\d{2}$/', $refMonthRaw)) {
+            try {
+                $refDate = Carbon::createFromFormat('Y-m', $refMonthRaw)->endOfMonth()->endOfDay();
+            } catch (\Throwable $e) {
+                $refDate = Carbon::now()->endOfDay();
+            }
+        }
+        $windowStart = $windowMonths > 0 ? $refDate->copy()->subMonths($windowMonths)->startOfDay() : null;
 
         $results = [];
         foreach ($donaturs as $d) {
-            $transaksi = $d->transaksiSukses;
-            $frekuensi = $transaksi->count();
-            $totalDonasi = (float)$transaksi->sum('nominal');
-            $latestTx = $transaksi->sortByDesc('tanggal')->first();
-            $firstTx = $transaksi->sortBy('tanggal')->first();
+            $transaksiAll = $d->transaksiSukses->filter(fn($tx) => Carbon::parse($tx->tanggal)->lte($refDate));
+            $frekuensi = $transaksiAll->count();
+            $totalDonasi = (float) $transaksiAll->sum('nominal');
 
-            $daysSinceLast = $latestTx ? $now->diffInDays(Carbon::parse($latestTx->tanggal)) : 9999;
-            $daysSinceFirst = $firstTx ? $now->diffInDays(Carbon::parse($firstTx->tanggal)) : 9999;
+            $rfmTx = $windowStart
+                ? $transaksiAll->filter(fn($tx) => Carbon::parse($tx->tanggal)->gte($windowStart))
+                : $transaksiAll;
+            $rfmFreq = $rfmTx->count();
+            $rfmTotal = (float) $rfmTx->sum('nominal');
 
-            // 1. Sumbu Kategori (frekuensi donasi)
-            $kategori = ($frekuensi >= 3) ? 'LOYAL' : (($frekuensi >= 1) ? 'AKTIF' : 'BARU');
+            $latestTx = $transaksiAll->sortByDesc('tanggal')->first();
+            $firstTx = $transaksiAll->sortBy('tanggal')->first();
 
-            // 2. Sumbu Badge (total donasi nominal)
-            if ($totalDonasi >= 10000000) {
+            // Pastikan arah diffInDays selalu positif untuk tanggal masa lalu (kompatibel Carbon 3)
+            $daysSinceLast = $latestTx
+                ? (int) max(0, Carbon::parse($latestTx->tanggal)->startOfDay()->diffInDays($refDate->copy()->startOfDay(), false))
+                : 9999;
+            $daysSinceFirst = $firstTx
+                ? (int) max(0, Carbon::parse($firstTx->tanggal)->startOfDay()->diffInDays($refDate->copy()->startOfDay(), false))
+                : 9999;
+
+            // 1. Sumbu Kategori (frekuensi donasi, baca dari Pengaturan Ambang)
+            $kategori = ($frekuensi >= $thLoyalFreq)
+                ? 'LOYAL'
+                : (($frekuensi >= $thAktifFreq) ? 'AKTIF' : 'BARU');
+
+            // 2. Sumbu Badge (baca satu sumber dari Master Badge Penghargaan)
+            if ($totalDonasi > 0 && $activeBadges->isNotEmpty()) {
+                $resolvedBadge = DonorBadge::resolveForStats($totalDonasi, $frekuensi, $activeBadges);
+                $badge = strtoupper((string) ($resolvedBadge?->name ?: 'NONE'));
+            } elseif ($totalDonasi >= 10000000) {
                 $badge = 'PLATINUM';
-            } elseif ($totalDonasi >= 1000000) {
+            } elseif ($totalDonasi >= 2000000) {
                 $badge = 'GOLD';
             } elseif ($totalDonasi > 0) {
                 $badge = 'SILVER';
@@ -1967,12 +2132,12 @@ class HarpaDataEngineService
                 $badge = 'NONE';
             }
 
-            // 3. Sumbu Segmen RFM (jendela 12 bulan)
+            // 3. Sumbu Segmen RFM (mengikuti jendela RFM & ambang di Pengaturan Ambang)
             if ($frekuensi == 0) {
                 $segmenRfm = 'PROSPEK';
-            } elseif ($frekuensi >= $thChampFreq && $totalDonasi >= $thChampAmount) {
+            } elseif ($rfmFreq >= $thChampFreq && $rfmTotal >= $thChampAmount) {
                 $segmenRfm = ($daysSinceLast <= $thChampDays) ? 'CHAMPION' : 'HIGH VALUE AT RISK';
-            } elseif ($frekuensi >= 3 || ($frekuensi >= 2 && $daysSinceLast <= 120)) {
+            } elseif ($rfmFreq >= $thLoyalFreq || ($rfmFreq >= 2 && $daysSinceLast <= $thChampDays)) {
                 $segmenRfm = 'LOYAL';
             } elseif ($daysSinceFirst <= $thFreshDays) {
                 $segmenRfm = 'FRESH';
@@ -2000,7 +2165,7 @@ class HarpaDataEngineService
     }
 
     /**
-     * Laporan Kohort Retensi Donatur per Bulan Donasi Pertama.
+     * Laporan Kohort Retensi Donatur per Bulan Donasi Pertama (dihitung per donatur unik, bukan per transaksi).
      */
     public function getLaporanKohort(): array
     {
@@ -2011,7 +2176,8 @@ class HarpaDataEngineService
             $transaksi = $d->transaksiSukses->sortBy('tanggal');
             if ($transaksi->isEmpty()) continue;
 
-            $firstMonth = Carbon::parse($transaksi->first()->tanggal)->format('Y-m');
+            $firstDate = Carbon::parse($transaksi->first()->tanggal);
+            $firstMonth = $firstDate->format('Y-m');
             if (!isset($cohortGroups[$firstMonth])) {
                 $cohortGroups[$firstMonth] = [
                     'cohort_size' => 0,
@@ -2020,11 +2186,18 @@ class HarpaDataEngineService
             }
             $cohortGroups[$firstMonth]['cohort_size']++;
 
-            $firstDate = Carbon::parse($transaksi->first()->tanggal);
+            // Hitung setiap donatur maksimal 1x per offset bulan (M+0 selalu <= 100%)
+            $seenMonthOffsets = [];
             foreach ($transaksi as $tx) {
                 $txDate = Carbon::parse($tx->tanggal);
-                $diffMonths = $firstDate->diffInMonths($txDate);
-                $cohortGroups[$firstMonth]['months'][$diffMonths] = ($cohortGroups[$firstMonth]['months'][$diffMonths] ?? 0) + 1;
+                $diffMonths = (($txDate->year - $firstDate->year) * 12) + ($txDate->month - $firstDate->month);
+                if ($diffMonths < 0) {
+                    continue;
+                }
+                if (!isset($seenMonthOffsets[$diffMonths])) {
+                    $seenMonthOffsets[$diffMonths] = true;
+                    $cohortGroups[$firstMonth]['months'][$diffMonths] = ($cohortGroups[$firstMonth]['months'][$diffMonths] ?? 0) + 1;
+                }
             }
         }
 
@@ -2033,12 +2206,15 @@ class HarpaDataEngineService
     }
 
     /**
-     * Laporan Donatur Tak Baca (Donasi dalam periode, tapi tidak pernah membaca blast Everpro).
+     * Laporan Donatur Tak Baca (Donasi dalam periode, pernah dikirimi blast, tapi tidak pernah membaca blast Everpro).
      */
     public function getLaporanDonaturTakBaca(?string $startDate = null, ?string $endDate = null): array
     {
-        $blastStartDate = HarpaSetting::get('blast_start_date', '2026-06-12');
+        $blastStartDate = (string) HarpaSetting::get('blast_start_date', '2026-06-12');
         $startDate = $startDate ?: $blastStartDate;
+        if ($startDate < $blastStartDate) {
+            $startDate = $blastStartDate;
+        }
         $endDate = $endDate ?: now()->toDateString();
 
         // Cari transaksi dalam rentang tanggal
@@ -2056,26 +2232,37 @@ class HarpaDataEngineService
 
             $phones = $d->nomor->pluck('no_hp')->all();
             if ($d->no_hp) $phones[] = $d->no_hp;
-            $phones = array_unique($phones);
+            $phones = array_values(array_unique(array_filter($phones)));
+            if (empty($phones)) continue;
+
+            // Hanya sertakan donatur yang benar-benar pernah dikirimi blast dalam periode lacak
+            $blastQuery = RawBlast::whereIn('receiver_number', $phones)
+                ->whereBetween('timestamp_blast', [$startDate . ' 00:00:00', $endDate . ' 23:59:59']);
+            $totalBlast = (clone $blastQuery)->count();
+            if ($totalBlast === 0) {
+                continue;
+            }
 
             // Cek apakah pernah baca blast
-            $readCount = RawBlast::whereIn('receiver_number', $phones)
+            $readCount = (clone $blastQuery)
                 ->where('status', 'READ')
-                ->where('timestamp_blast', '>=', $blastStartDate)
                 ->count();
 
             if ($readCount === 0) {
-                $totalBlast = RawBlast::whereIn('receiver_number', $phones)->count();
+                $firstDonasi = $d->transaksiSukses->sortBy('tanggal')->first()?->tanggal;
+                $firstDonasiStr = $firstDonasi ? Carbon::parse($firstDonasi)->toDateString() : $startDate;
+                $lastDonasi = $d->transaksiSukses->sortByDesc('tanggal')->first()?->tanggal;
+
                 $results[] = [
                     'donatur_id'       => $d->donatur_id,
                     'nama_lengkap'     => $d->nama_lengkap,
                     'no_hp'            => $d->no_hp,
                     'total_donasi'     => $d->transaksiSukses->sum('nominal'),
                     'frekuensi'        => $d->transaksiSukses->count(),
-                    'donasi_terakhir'  => $d->transaksiSukses->sortByDesc('tanggal')->first()?->tanggal->toDateString(),
+                    'donasi_terakhir'  => $lastDonasi ? Carbon::parse($lastDonasi)->toDateString() : '-',
                     'total_blast'      => $totalBlast,
                     'read_blast'       => 0,
-                    'catatan'          => "Berdonasi sejak {$startDate}, dikirimi {$totalBlast}x blast, belum pernah membuka pesan.",
+                    'catatan'          => "Berdonasi sejak {$firstDonasiStr}, dikirimi {$totalBlast}x blast, belum pernah membuka pesan.",
                 ];
             }
         }
@@ -2140,7 +2327,7 @@ class HarpaDataEngineService
                         ['no_hp' => $cleanPhone],
                         [
                             'donatur_id'   => $newId,
-                            'status_nomor' => 'ACTIVE',
+                            'status_nomor' => 'aktif',
                             'wa_aktif'     => true,
                             'tgl_catat'    => now()->toDateString(),
                         ]
@@ -2188,7 +2375,7 @@ class HarpaDataEngineService
     public function getLaporanMintaNomorBaru(?float $minDonasi = null, ?string $search = null): array
     {
         $deadNumbers = MasterNomor::where('wa_aktif', false)
-            ->orWhereIn('status_nomor', ['DEAD', 'INVALID', 'NOT_WA', 'TIDAK_AKTIF'])
+            ->orWhereIn('status_nomor', ['salah', 'DEAD', 'INVALID', 'NOT_WA', 'TIDAK_AKTIF'])
             ->with(['donatur' => function($q) {
                 $q->with('transaksiSukses');
             }])
@@ -2281,6 +2468,10 @@ class HarpaDataEngineService
             $availableYears = [$year, $year - 1];
         }
 
+        $activeBadges = DonorBadge::activeOrdered();
+        $thAktifFreq = (int) HarpaSetting::get('threshold_aktif_min_freq', 1);
+        $thLoyalFreq = (int) HarpaSetting::get('threshold_loyal_min_freq', 3);
+
         $donaturs = MasterDonatur::realDonors()->with(['transaksiSukses' => function($q) use ($year) {
             $q->whereYear('tanggal', $year);
         }])->get();
@@ -2319,10 +2510,15 @@ class HarpaDataEngineService
             $grandTotal += $totalYear;
             $activeDonors++;
 
-            $kategori = ($freqYear >= 3) ? 'LOYAL' : (($freqYear >= 1) ? 'AKTIF' : 'BARU');
-            if ($totalYear >= 10000000) {
+            $kategori = ($freqYear >= $thLoyalFreq)
+                ? 'LOYAL'
+                : (($freqYear >= $thAktifFreq) ? 'AKTIF' : 'BARU');
+            if ($totalYear > 0 && $activeBadges->isNotEmpty()) {
+                $resolvedBadge = DonorBadge::resolveForStats($totalYear, $freqYear, $activeBadges);
+                $badge = strtoupper((string) ($resolvedBadge?->name ?: 'NONE'));
+            } elseif ($totalYear >= 10000000) {
                 $badge = 'PLATINUM';
-            } elseif ($totalYear >= 1000000) {
+            } elseif ($totalYear >= 2000000) {
                 $badge = 'GOLD';
             } elseif ($totalYear > 0) {
                 $badge = 'SILVER';
@@ -2387,13 +2583,14 @@ class HarpaDataEngineService
             }
         }
 
-        $ranges = [
-            1 => ['start' => 1, 'end' => $fridays[0] ?? 7],
-            2 => ['start' => ($fridays[0] ?? 7) + 1, 'end' => $fridays[1] ?? 14],
-            3 => ['start' => ($fridays[1] ?? 14) + 1, 'end' => $fridays[2] ?? 21],
-            4 => ['start' => ($fridays[2] ?? 21) + 1, 'end' => $fridays[3] ?? 28],
-            5 => ['start' => ($fridays[3] ?? 28) + 1, 'end' => $daysInMonth],
-        ];
+        // Kelompokkan setiap tanggal ke hari Jumat terdekat; bulan dengan 4 Jumat tidak memiliki J5
+        $fridayCount = count($fridays);
+        $ranges = [];
+        for ($i = 0; $i < $fridayCount; $i++) {
+            $prevMid = $i === 0 ? 1 : (int) floor(($fridays[$i - 1] + $fridays[$i]) / 2) + 1;
+            $nextMid = $i === $fridayCount - 1 ? $daysInMonth : (int) floor(($fridays[$i] + $fridays[$i + 1]) / 2);
+            $ranges[$i + 1] = ['start' => $prevMid, 'end' => $nextMid];
+        }
 
         $donaturs = MasterDonatur::realDonors()->with(['transaksiSukses' => function($q) use ($year, $month) {
             $q->whereYear('tanggal', $year)->whereMonth('tanggal', $month);
@@ -2427,11 +2624,13 @@ class HarpaDataEngineService
             $jNominal = [1 => 0.0, 2 => 0.0, 3 => 0.0, 4 => 0.0, 5 => 0.0];
             foreach ($txMonth as $tx) {
                 $day = (int) Carbon::parse($tx->tanggal)->format('j');
-                $matchedJ = 5;
-                foreach ($ranges as $jIdx => $rng) {
-                    if ($day >= $rng['start'] && $day <= $rng['end']) {
-                        $matchedJ = $jIdx;
-                        break;
+                $matchedJ = $fridayCount;
+                $bestDist = 999;
+                foreach ($fridays as $fIdx => $fDay) {
+                    $dist = abs($day - $fDay);
+                    if ($dist < $bestDist) {
+                        $bestDist = $dist;
+                        $matchedJ = $fIdx + 1;
                     }
                 }
                 $jNominal[$matchedJ] += (float) $tx->nominal;

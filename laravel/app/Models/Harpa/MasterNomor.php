@@ -58,9 +58,9 @@ class MasterNomor extends Model
      * - Awalan 8 diberi 62
      * - Nomor valid bila diawali 628 dan panjangnya 11–14 digit.
      */
-    public static function normalize(string $rawNumber): array
+    public static function normalize(?string $rawNumber): array
     {
-        $trimmed = trim((string) $rawNumber);
+        $trimmed = trim((string) ($rawNumber ?? ''));
 
         // 0. Tangani format ilmiah Excel (contoh: 6.28123456789E+12 atau 6,28789E+12):
         //    - Pulihkan otomatis jika seluruh digit signifikan masih utuh (tidak terpotong Excel).
@@ -103,8 +103,10 @@ class MasterNomor extends Model
             ];
         }
 
-        // 2. Koreksi awalan
-        if (str_starts_with($clean, '0')) {
+        // 2. Koreksi awalan (termasuk 620... -> 62...)
+        if (str_starts_with($clean, '620')) {
+            $clean = preg_replace('/^620+/', '62', $clean);
+        } elseif (str_starts_with($clean, '0')) {
             $clean = '62' . substr($clean, 1);
         } elseif (str_starts_with($clean, '8')) {
             $clean = '62' . $clean;
