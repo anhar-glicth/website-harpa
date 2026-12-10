@@ -16,13 +16,13 @@ class HomeController extends Controller
     public function index()
     {
         $settings = SiteSetting::first();
-        $campaigns = Campaign::where('status', 'approved')->latest()->take(3)->get();
+        $campaigns = Campaign::publicVisible()->latest()->take(3)->get();
         $news = News::latest()->take(3)->get();
         $prayers = Prayer::latest()->take(5)->get();
         $distributions = \App\Models\Distribution::with(['campaign', 'worker'])->whereNotNull('latitude')->whereNotNull('longitude')->get();
 
         $realStats = [
-            'campaigns'     => Campaign::where('status', 'approved')->count(),
+            'campaigns'     => Campaign::publicVisible()->count(),
             'distributions' => \App\Models\Distribution::count(),
             'volunteers'    => Volunteer::count(),
         ];

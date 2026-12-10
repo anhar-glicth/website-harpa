@@ -210,6 +210,9 @@ class AdminController extends Controller
             $data = $request->only(['title', 'category', 'target_amount', 'description', 'status']);
             $data['author_id'] = Auth::id();
             $data['current_amount'] = 0;
+            if (\Illuminate\Support\Facades\Schema::hasColumn('campaigns', 'is_internal')) {
+                $data['is_internal'] = $request->boolean('is_internal');
+            }
 
             if (\Illuminate\Support\Facades\Schema::hasTable('program_groups') && \Illuminate\Support\Facades\Schema::hasColumn('campaigns', 'group_id')) {
                 $group = ProgramGroup::where('name', $request->category)->first();
@@ -265,6 +268,9 @@ class AdminController extends Controller
 
         try {
             $data = $request->only(['title', 'category', 'target_amount', 'description', 'status']);
+            if (\Illuminate\Support\Facades\Schema::hasColumn('campaigns', 'is_internal')) {
+                $data['is_internal'] = $request->boolean('is_internal');
+            }
 
             if (\Illuminate\Support\Facades\Schema::hasTable('program_groups') && \Illuminate\Support\Facades\Schema::hasColumn('campaigns', 'group_id')) {
                 $group = ProgramGroup::where('name', $request->category)->first();
@@ -402,7 +408,19 @@ class AdminController extends Controller
             return redirect()->route('admin.dashboard')->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk memverifikasi donasi.');
         }
 
-        $donations = Donation::with(['campaign', 'paymentVia'])->latest()->paginate(15);
+        // Kecualikan transaksi hasil impor Sistem Data Harpa dari antrean Verifikasi Donasi
+        $query = Donation::with(['campaign', 'paymentVia'])
+            ->where(function ($q) {
+                $q->whereNull('notes')
+                    ->orWhere('notes', 'not like', 'Impor Data Harpa%');
+            });
+        if (\Illuminate\Support\Facades\Schema::hasColumn('donations', 'is_imported')) {
+            $query->where(function ($q) {
+                $q->where('is_imported', false)->orWhereNull('is_imported');
+            });
+        }
+
+        $donations = $query->latest()->paginate(15);
         return view('admin.donations', compact('donations'));
     }
 
@@ -1223,7 +1241,18 @@ class AdminController extends Controller
 
     public function users(Request $request)
     {
-        $query = User::with('office');
+        // Kelola Pengguna hanya menampilkan akun login (staf & pengguna web), bukan donatur dummy hasil impor
+        $query = User::with('office')
+            ->where(function ($q) {
+                $q->where('role', '!=', User::ROLE_USER)
+                    ->orWhere(function ($u) {
+                        $u->where('email', 'not like', 'donor_%@donor.harpa.id')
+                            ->where('email', 'not like', '%@donor.local');
+                        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'can_login')) {
+                            $u->where('can_login', true);
+                        }
+                    });
+            });
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -1236,6 +1265,9 @@ class AdminController extends Controller
 
         if ($request->filled('role')) {
             $query->where('role', $request->role);
+        } else {
+            // Default tampilan Kelola Pengguna adalah akun staf (tidak bercampur dengan donatur)
+            $query->where('role', '!=', User::ROLE_USER);
         }
 
         if ($request->filled('office_id')) {
@@ -1251,22 +1283,38 @@ class AdminController extends Controller
     public function storeUser(Request $request)
     {
         $request->validate([
-            'name'      => 'required|string|max:255',
-            'email'     => 'required|email|max:255|unique:users,email',
-            'password'  => 'required|string|min:6',
-            'role'      => 'required|in:admin,operator,finance,program_manager,crm_staff,marketing,media,field_worker,user',
-            'phone'     => 'nullable|string|max:20',
-            'office_id' => 'nullable|exists:offices,id',
+            'name'                => 'required|string|max:255',
+            'email'               => 'required|email|max:255|unique:users,email',
+            'password'            => 'required|string|min:6',
+            'role'                => 'required|in:admin,operator,finance,program_manager,crm_staff,cs_web,data_analyst,marketing,media,field_worker,user',
+            'phone'               => 'nullable|string|max:20',
+            'office_id'           => 'nullable|exists:offices,id',
+            'can_upload_donors'   => 'nullable|in:default,1,0',
+            'can_download_donors' => 'nullable|in:default,1,0',
         ]);
 
-        User::create([
+        $payload = [
             'name'      => $request->name,
             'email'     => $request->email,
             'password'  => \Illuminate\Support\Facades\Hash::make($request->password),
             'role'      => $request->role,
             'phone'     => $request->phone,
             'office_id' => $request->office_id,
-        ]);
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'can_login')) {
+            $payload['can_login'] = true;
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'can_upload_donors')) {
+            $up = $request->input('can_upload_donors', 'default');
+            $payload['can_upload_donors'] = ($up === 'default' || $up === null || $up === '') ? null : ($up === '1');
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'can_download_donors')) {
+            $dl = $request->input('can_download_donors', 'default');
+            $payload['can_download_donors'] = ($dl === 'default' || $dl === null || $dl === '') ? null : ($dl === '1');
+        }
+
+        User::create($payload);
 
         return redirect()->route('admin.users')->with('success', 'Pengguna baru berhasil ditambahkan.');
     }
@@ -1276,12 +1324,14 @@ class AdminController extends Controller
         $user = User::findOrFail($id);
 
         $request->validate([
-            'name'      => 'required|string|max:255',
-            'email'     => 'required|email|max:255|unique:users,email,' . $id,
-            'role'      => 'required|in:admin,operator,finance,program_manager,crm_staff,marketing,media,field_worker,user',
-            'phone'     => 'nullable|string|max:20',
-            'office_id' => 'nullable|exists:offices,id',
-            'password'  => 'nullable|string|min:6',
+            'name'                => 'required|string|max:255',
+            'email'               => 'required|email|max:255|unique:users,email,' . $id,
+            'role'                => 'required|in:admin,operator,finance,program_manager,crm_staff,cs_web,data_analyst,marketing,media,field_worker,user',
+            'phone'               => 'nullable|string|max:20',
+            'office_id'           => 'nullable|exists:offices,id',
+            'password'            => 'nullable|string|min:6',
+            'can_upload_donors'   => 'nullable|in:default,1,0',
+            'can_download_donors' => 'nullable|in:default,1,0',
         ]);
 
         $data = [
@@ -1291,6 +1341,15 @@ class AdminController extends Controller
             'phone'     => $request->phone,
             'office_id' => $request->office_id,
         ];
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'can_upload_donors')) {
+            $up = $request->input('can_upload_donors', 'default');
+            $data['can_upload_donors'] = ($up === 'default' || $up === null || $up === '') ? null : ($up === '1');
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'can_download_donors')) {
+            $dl = $request->input('can_download_donors', 'default');
+            $data['can_download_donors'] = ($dl === 'default' || $dl === null || $dl === '') ? null : ($dl === '1');
+        }
 
         if ($request->filled('password')) {
             $data['password'] = \Illuminate\Support\Facades\Hash::make($request->password);
@@ -3545,6 +3604,10 @@ class AdminController extends Controller
 
     public function storeDonor(Request $request)
     {
+        if (!Auth::user()->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin, CRM, CS Web, Data Analyst, atau staf yang diberi izin Super Admin yang dapat menambah data donatur.');
+        }
+
         $request->validate([
             'name'            => 'required|string|max:255',
             'email'           => 'nullable|email|max:255|unique:users,email',
@@ -3583,6 +3646,10 @@ class AdminController extends Controller
 
     public function updateDonor(Request $request, $id)
     {
+        if (!Auth::user()->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengubah data donatur.');
+        }
+
         $donor = User::where('role', 'user')->findOrFail($id);
 
         $request->validate([
@@ -3625,6 +3692,10 @@ class AdminController extends Controller
 
     public function deleteDonor($id)
     {
+        if (!Auth::user()->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk menghapus data donatur.');
+        }
+
         $donor = User::where('role', 'user')->findOrFail($id);
 
         if ($donor->donations()->exists() && !Auth::user()->isAdmin()) {
@@ -3750,6 +3821,10 @@ class AdminController extends Controller
 
     public function exportDonors(Request $request)
     {
+        if (!Auth::user()->canDownloadDonorData()) {
+            return redirect()->route('admin.donors_list')->with('error', 'Akses ditolak: Hanya Super Admin, CRM, CS Web, Data Analyst, atau staf yang diberi izin Super Admin yang berhak mengekspor data donatur.');
+        }
+
         $donors = $this->buildDonorsQuery($request)->latest()->get();
         $donorBadges = DonorBadge::activeOrdered();
 
@@ -3862,6 +3937,10 @@ class AdminController extends Controller
 
     public function importDonors(Request $request)
     {
+        if (!Auth::user()->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah data donatur.');
+        }
+
         $request->validate([
             'file' => 'required|file|max:51200',
         ]);
@@ -3976,6 +4055,16 @@ class AdminController extends Controller
      */
     public function syncHarpaDonors(Request $request)
     {
+        if (!Auth::user()?->isAdmin()) {
+            if ($request->boolean('ajax') || $request->expectsJson()) {
+                return response()->json([
+                    'status'  => 'ERROR',
+                    'message' => 'Akses ditolak: Hanya Super Admin yang berhak menjalankan sinkronisasi Data Harpa.',
+                ], 403);
+            }
+            return redirect()->route('admin.donors_list')->with('error', 'Akses ditolak: Hanya Super Admin yang berhak menjalankan sinkronisasi Data Harpa.');
+        }
+
         try {
             $dataEngine = app(\App\Services\Harpa\HarpaDataEngineService::class);
             $dataEngine->ensureNormalizedSchema();
@@ -3989,9 +4078,14 @@ class AdminController extends Controller
                 $res = $dataEngine->syncHarpaWebChunk($stage, $offset, 1500);
 
                 if (!empty($res['done'])) {
-                    $totalDonors = (int) $request->input('acc_donors', 0) + (int) ($res['synced_donors'] ?? 0);
+                    $totalAdded = (int) $request->input('acc_added', 0) + (int) ($res['added_donors'] ?? 0);
+                    $totalUpdated = (int) $request->input('acc_updated', 0) + (int) ($res['updated_donors'] ?? 0);
+                    $totalSkipped = (int) $request->input('acc_skipped', 0) + (int) ($res['skipped_donors'] ?? 0);
                     $totalDonations = (int) $request->input('acc_donations', 0) + (int) ($res['synced_donations'] ?? 0);
-                    session()->flash('success', "Sinkronisasi selesai! {$totalDonors} donatur dan {$totalDonations} transaksi dari Sistem Data Harpa berhasil dihubungkan ke List Donatur.");
+                    session()->flash(
+                        'success',
+                        "Sinkronisasi selesai! Donatur: {$totalAdded} ditambah, {$totalUpdated} diperbarui, {$totalSkipped} dilewati (tanpa membuat akun login). Transaksi baru disinkronkan: {$totalDonations}."
+                    );
                 }
 
                 return response()->json($res);
@@ -3999,16 +4093,19 @@ class AdminController extends Controller
 
             $res = $dataEngine->syncAllHarpaToWeb();
 
-            return redirect()->route('admin.donors_list')->with('success', "Sinkronisasi berhasil! {$res['synced_donors']} donatur dan {$res['synced_donations']} transaksi dari Sistem Data Harpa berhasil dihubungkan ke List Donatur.");
+            return redirect()->route('admin.donors_list')->with(
+                'success',
+                "Sinkronisasi selesai! {$res['synced_donors']} donatur diproses dan {$res['synced_donations']} transaksi baru disinkronkan (tanpa membuat akun login)."
+            );
         } catch (\Throwable $e) {
             \Log::error('Error syncHarpaDonors: ' . $e->getMessage());
             if ($request->boolean('ajax') || $request->expectsJson()) {
                 return response()->json([
                     'status'  => 'ERROR',
-                    'message' => 'Gagal menyinkronkan data: ' . $e->getMessage(),
+                    'message' => 'Terjadi kendala saat menyinkronkan data Harpa. Silakan coba lagi.',
                 ], 500);
             }
-            return redirect()->route('admin.donors_list')->with('error', 'Gagal menyinkronkan data: ' . $e->getMessage());
+            return redirect()->route('admin.donors_list')->with('error', 'Terjadi kendala saat menyinkronkan data Harpa. Silakan coba lagi.');
         }
     }
 
@@ -4259,6 +4356,10 @@ class AdminController extends Controller
 
     public function storeTransaction(Request $request)
     {
+        if (!Auth::user()->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk menambah data transaksi.');
+        }
+
         // Pastikan tabel payment_via dan kolom extended sudah ada
         if (!\Illuminate\Support\Facades\Schema::hasTable('payment_via')
             || !\Illuminate\Support\Facades\Schema::hasColumn('donations', 'transaction_id')) {
@@ -4332,6 +4433,10 @@ class AdminController extends Controller
 
     public function updateTransaction(Request $request, $id)
     {
+        if (!Auth::user()->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengubah data transaksi.');
+        }
+
         $donation = Donation::findOrFail($id);
 
         $request->validate([
@@ -4406,8 +4511,8 @@ class AdminController extends Controller
     public function deleteTransaction($id)
     {
         $user = Auth::user();
-        if (!$user || (!$user->isAdmin() && !$user->isFinance())) {
-            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin atau Staff Keuangan yang berhak menghapus data transaksi donasi.');
+        if (!$user || !$user->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin, CRM, CS Web, Data Analyst, atau staf berizin yang berhak menghapus transaksi satu per satu.');
         }
 
         try {
@@ -4569,6 +4674,10 @@ class AdminController extends Controller
 
     public function exportTransactions(Request $request)
     {
+        if (!Auth::user()->canDownloadDonorData()) {
+            return redirect()->route('admin.transactions_list')->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengekspor data transaksi donatur.');
+        }
+
         $query = Donation::with(['user', 'campaign', 'paymentVia']);
 
         if ($request->filled('search')) {
@@ -4642,6 +4751,10 @@ class AdminController extends Controller
 
     public function importTransactions(Request $request)
     {
+        if (!Auth::user()->canUploadManageDonorData()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah data transaksi.');
+        }
+
         $request->validate([
             'file' => 'required|file|mimes:csv,txt|max:51200',
         ]);

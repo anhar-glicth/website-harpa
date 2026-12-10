@@ -80,31 +80,46 @@
 
         let stage = 'tx';
         let offset = 0;
-        let accDonors = 0;
+        let accAdded = 0;
+        let accUpdated = 0;
+        let accSkipped = 0;
         let accDonations = 0;
         let processedTotal = 0;
+        const csrfToken = document.querySelector('meta[name=\'csrf-token\']')?.getAttribute('content') || '{{ csrf_token() }}';
 
         try {
             while (true) {
-                const url = `{{ route('admin.donors.sync_harpa') }}?ajax=1&stage=${encodeURIComponent(stage)}&offset=${offset}&acc_donors=${accDonors}&acc_donations=${accDonations}`;
-                const resp = await fetch(url, {
-                    method: 'GET',
+                const resp = await fetch('{{ route('admin.donors.sync_harpa') }}', {
+                    method: 'POST',
                     headers: {
                         'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
                         'X-Requested-With': 'XMLHttpRequest'
-                    }
+                    },
+                    body: JSON.stringify({
+                        ajax: 1,
+                        stage: stage,
+                        offset: offset,
+                        acc_added: accAdded,
+                        acc_updated: accUpdated,
+                        acc_skipped: accSkipped,
+                        acc_donations: accDonations
+                    })
                 });
                 const data = await resp.json();
                 if (!resp.ok || data.status === 'ERROR') {
                     throw new Error(data.message || 'Gagal menyinkronkan data Harpa.');
                 }
 
-                accDonors += Number(data.synced_donors || 0);
+                accAdded += Number(data.added_donors || 0);
+                accUpdated += Number(data.updated_donors || 0);
+                accSkipped += Number(data.skipped_donors || 0);
                 accDonations += Number(data.synced_donations || 0);
                 processedTotal += Number(data.processed_now || 0);
                 const grandTotal = Math.max(1, Number(data.total_tx || 0) + Number(data.total_orphans || 0));
                 this.syncHarpaProgressPct = data.done ? 100 : Math.min(95, Math.max(8, Math.round((processedTotal / grandTotal) * 100)));
-                this.syncHarpaStatusText = `Memproses ${processedTotal.toLocaleString('id-ID')} / ${grandTotal.toLocaleString('id-ID')} data Harpa...`;
+                this.syncHarpaStatusText = `Memproses ${processedTotal.toLocaleString('id-ID')} / ${grandTotal.toLocaleString('id-ID')} data (Ditambah: ${accAdded}, Diperbarui: ${accUpdated}, Dilewati: ${accSkipped})...`;
 
                 if (data.done) {
                     window.location.reload();
@@ -576,17 +591,19 @@
                     <i class="fa-solid fa-circle-plus"></i> Tambah Donatur
                 </button>
 
-                <button type="button" 
-                        @click="if(selectedItem) { openEdit(selectedItem); } else { alert('Pilih donatur dari tabel terlebih dahulu.'); }" 
-                        class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors">
-                    <i class="fa-solid fa-pen-to-square"></i> Edit
+                @if(Auth::user()->canUploadManageDonorData())
+                <button type="button"
+                        @click="if(selectedItem) { openEdit(selectedItem); } else { alert('Pilih donatur dari tabel terlebih dahulu.'); }"
+                        class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer">
+                    <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Edit
                 </button>
 
-                <button type="button" 
-                        @click="if(selectedId) { openDelete(selectedId, selectedName); } else { alert('Pilih donatur dari tabel terlebih dahulu.'); }" 
+                <button type="button"
+                        @click="if(selectedId) { openDelete(selectedId, selectedName); } else { alert('Pilih donatur dari tabel terlebih dahulu.'); }"
                         class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer">
-                    <i class="fa-solid fa-trash-can"></i> Hapus
+                    <i class="fa-solid fa-trash-can" aria-hidden="true"></i> Hapus
                 </button>
+                @endif
 
                 @if(Auth::user()->isAdmin())
                 <button type="button"
@@ -599,26 +616,32 @@
                 </button>
                 @endif
 
-                <a href="{{ route('admin.donors.export', request()->query()) }}" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors">
-                    <i class="fa-solid fa-file-excel text-emerald-700"></i> Export Excel
+                @if(Auth::user()->canDownloadDonorData())
+                <a href="{{ route('admin.donors.export', request()->query()) }}" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer">
+                    <i class="fa-solid fa-file-excel text-emerald-700" aria-hidden="true"></i> Export Excel
                 </a>
+                @endif
 
-                <a href="{{ route('admin.donors.batch_receipt', request()->query()) }}" target="_blank" 
-                   class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors"
+                <a href="{{ route('admin.donors.batch_receipt', request()->query()) }}" target="_blank"
+                   class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                    title="Download atau Cetak Semua Kwitansi Donatur Hasil Filter (atau Keseluruhan)">
                     <i class="fa-solid fa-file-invoice" aria-hidden="true"></i> Cetak Kwitansi Massal
                 </a>
 
-                <button type="button" @click="showImportModal = true" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors">
-                    <i class="fa-solid fa-file-import text-primary-600"></i> Import Data
+                @if(Auth::user()->canUploadManageDonorData())
+                <button type="button" @click="showImportModal = true" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer">
+                    <i class="fa-solid fa-file-import text-primary-600" aria-hidden="true"></i> Import Data
                 </button>
+                @endif
 
+                @if(Auth::user()->isAdmin())
                 <button type="button"
                         @click="openSyncHarpa()"
                         class="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                        title="Tarik dan sinkronkan donatur yang diimpor di Sistem Data Harpa ke List Donatur ini">
+                        title="Tarik dan sinkronkan donatur dari Sistem Data Harpa ke List Donatur (Khusus Super Admin, POST)">
                     <i class="fa-solid fa-arrows-rotate text-amber-700" aria-hidden="true"></i> Sinkronkan Data Harpa
                 </button>
+                @endif
 
                 <button type="button" 
                         @click="if(selectedItem) { openDetail(selectedItem); } else { alert('Pilih donatur dari tabel terlebih dahulu.'); }" 
@@ -1062,7 +1085,8 @@
     </div>
     @endif
 
-    {{-- Modal Sinkronkan Data Harpa (Chunked anti-504 timeout) --}}
+    @if(Auth::user()->isAdmin())
+    {{-- Modal Sinkronkan Data Harpa (POST khusus Super Admin, chunked anti-504 timeout) --}}
     <div x-show="showSyncHarpaModal" x-cloak @keydown.escape.window="if (!syncHarpaRunning) showSyncHarpaModal = false" role="dialog" aria-modal="true" aria-labelledby="sync-harpa-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-slate-900/60" @click="if (!syncHarpaRunning) showSyncHarpaModal = false"></div>
         <div class="relative z-10 bg-white border border-slate-200 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
@@ -1073,7 +1097,7 @@
                     </div>
                     <div>
                         <h2 id="sync-harpa-title" class="text-sm font-montserrat font-black text-slate-900 uppercase tracking-wider">Sinkronkan Data Harpa</h2>
-                        <p class="text-xs text-slate-600 font-medium">Transfer batch per 1.500 baris agar bebas timeout</p>
+                        <p class="text-xs text-slate-600 font-medium">Khusus Super Admin (POST bertahap per 1.500 baris)</p>
                     </div>
                 </div>
                 <button type="button" @click="if (!syncHarpaRunning) showSyncHarpaModal = false" aria-label="Tutup modal sinkronisasi Harpa" class="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 text-lg cursor-pointer">
@@ -1081,9 +1105,15 @@
                 </button>
             </div>
 
-            <p class="text-xs text-slate-700 leading-relaxed">
-                Sistem akan menarik data donatur &amp; transaksi dari <span class="font-bold text-[#063f5c]">Sistem Data Harpa</span> dan menghubungkannya ke List Donatur &amp; List Transaksi secara bertahap.
-            </p>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
+                <p>Sistem akan menyinkronkan data dari <strong class="text-[#063f5c]">Sistem Data Harpa</strong> ke List Donatur dengan aturan aman:</p>
+                <ul class="list-disc list-inside space-y-0.5 text-slate-600">
+                    <li>Tidak membuat akun login donatur dan tidak muncul di Kelola Pengguna.</li>
+                    <li>Mengecualikan penanda sistem (<code>TANPA-NOMOR</code> &amp; <code>DNR-ERR</code>).</li>
+                    <li>Tidak membuat duplikat dan tidak menimpa data yang sudah diubah tim.</li>
+                    <li>Menampilkan ringkasan ditambah, diperbarui, dan dilewati setelah selesai.</li>
+                </ul>
+            </div>
 
             <div x-show="syncHarpaRunning" x-cloak class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <div class="flex items-center justify-between text-xs">
@@ -1099,10 +1129,11 @@
 
             <div class="flex justify-end gap-2.5 pt-2">
                 <button type="button" @click="if (!syncHarpaRunning) showSyncHarpaModal = false" :disabled="syncHarpaRunning" class="px-5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50 font-bold text-xs cursor-pointer">Batal</button>
-                <button type="button" @click="executeSyncHarpa()" :disabled="syncHarpaRunning" class="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#063f5c] hover:bg-[#04324a] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm cursor-pointer">Mulai Sinkronisasi</button>
+                <button type="button" @click="executeSyncHarpa()" :disabled="syncHarpaRunning" class="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#063f5c] hover:bg-[#04324a] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm cursor-pointer">Ya, Jalankan Sinkronisasi</button>
             </div>
         </div>
     </div>
+    @endif
 
     {{-- Modal Import CSV --}}
     <div x-show="showImportModal" x-cloak @keydown.escape.window="showImportModal = false" role="dialog" aria-modal="true" aria-labelledby="import-donor-title" class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">

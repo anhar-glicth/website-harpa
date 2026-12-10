@@ -94,8 +94,10 @@
                             <option value="finance" {{ request('role') == 'finance' ? 'selected' : '' }}>Staff Keuangan</option>
                             <option value="program_manager" {{ request('role') == 'program_manager' ? 'selected' : '' }}>Manager Program</option>
                             <option value="crm_staff" {{ request('role') == 'crm_staff' ? 'selected' : '' }}>Staff CRM &amp; Telemarketing</option>
+                            <option value="cs_web" {{ request('role') == 'cs_web' ? 'selected' : '' }}>CS Web</option>
+                            <option value="data_analyst" {{ request('role') == 'data_analyst' ? 'selected' : '' }}>Data Analyst</option>
                             <option value="field_worker" {{ request('role') == 'field_worker' ? 'selected' : '' }}>Petugas Lapangan</option>
-                            <option value="user" {{ request('role') == 'user' ? 'selected' : '' }}>Donatur</option>
+                            <option value="user" {{ request('role') == 'user' ? 'selected' : '' }}>Donatur (Akun Web)</option>
                         </select>
                     </div>
 
@@ -157,10 +159,24 @@
                                             <span class="text-xs font-bold text-[#063f5c]">Manager Program</span>
                                         @elseif($user->role === 'crm_staff')
                                             <span class="text-xs font-bold text-indigo-700">Staff CRM &amp; WA</span>
+                                        @elseif($user->role === 'cs_web')
+                                            <span class="text-xs font-bold text-sky-800">CS Web</span>
+                                        @elseif($user->role === 'data_analyst')
+                                            <span class="text-xs font-bold text-[#063f5c]">Data Analyst</span>
                                         @elseif($user->role === 'field_worker')
                                             <span class="text-xs font-bold text-sky-700">Petugas Lapangan</span>
                                         @else
-                                            <span class="text-xs font-medium text-slate-500">Donatur</span>
+                                            <span class="text-xs font-medium text-slate-600">Donatur</span>
+                                        @endif
+                                        @if($user->role !== 'admin' && $user->role !== 'user')
+                                            <div class="mt-1 flex flex-wrap items-center gap-1">
+                                                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold {{ $user->canUploadManageDonorData() ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200' }}">
+                                                    Upload: {{ $user->canUploadManageDonorData() ? 'Ya' : 'Tidak' }}
+                                                </span>
+                                                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold {{ $user->canDownloadDonorData() ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200' }}">
+                                                    Download: {{ $user->canDownloadDonorData() ? 'Ya' : 'Tidak' }}
+                                                </span>
+                                            </div>
                                         @endif
                                     </td>
                                     <td class="py-4 font-mono text-xs">{{ $user->phone ?? '-' }}</td>
@@ -183,7 +199,9 @@
                                                         'email' => $user->email,
                                                         'role' => $user->role,
                                                         'phone' => $user->phone ?? '',
-                                                        'office_id' => $user->office_id ?? ''
+                                                        'office_id' => $user->office_id ?? '',
+                                                        'can_upload_donors' => $user->can_upload_donors === null ? 'default' : ($user->can_upload_donors ? '1' : '0'),
+                                                        'can_download_donors' => $user->can_download_donors === null ? 'default' : ($user->can_download_donors ? '1' : '0')
                                                     ]) }})" 
                                                     aria-label="Edit pengguna {{ $user->name }}" 
                                                     class="px-2.5 py-1 text-xs font-bold text-[#063f5c] hover:bg-slate-100 rounded-lg transition-colors inline-flex items-center gap-1" 
@@ -271,6 +289,8 @@
                             <option value="finance">Staff Keuangan</option>
                             <option value="program_manager">Manager Program</option>
                             <option value="crm_staff">Staff CRM &amp; Telemarketing</option>
+                            <option value="cs_web">CS Web</option>
+                            <option value="data_analyst">Data Analyst</option>
                             <option value="admin">Super Admin</option>
                         </select>
                     </div>
@@ -287,6 +307,24 @@
                             <option value="{{ $ofc->id }}">{{ $ofc->name }}</option>
                         @endforeach
                     </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                    <div>
+                        <label for="add_user_upload_perm" class="block text-slate-700 mb-1">Izin Upload Data Donatur</label>
+                        <select id="add_user_upload_perm" name="can_upload_donors" class="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-[#063f5c] focus:outline-hidden cursor-pointer">
+                            <option value="default">Ikuti Default Peran</option>
+                            <option value="1">Izinkan</option>
+                            <option value="0">Blokir</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="add_user_download_perm" class="block text-slate-700 mb-1">Izin Download Data Donatur</label>
+                        <select id="add_user_download_perm" name="can_download_donors" class="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-[#063f5c] focus:outline-hidden cursor-pointer">
+                            <option value="default">Ikuti Default Peran</option>
+                            <option value="1">Izinkan</option>
+                            <option value="0">Blokir</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
                     <button type="button" @click="showAddModal = false" class="px-4 py-2.5 min-h-[44px] bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl font-bold transition-colors">Batal</button>
@@ -341,6 +379,8 @@
                             <option value="finance">Staff Keuangan</option>
                             <option value="program_manager">Manager Program</option>
                             <option value="crm_staff">Staff CRM &amp; Telemarketing</option>
+                            <option value="cs_web">CS Web</option>
+                            <option value="data_analyst">Data Analyst</option>
                             <option value="admin">Super Admin</option>
                         </select>
                     </div>
@@ -357,6 +397,24 @@
                             <option value="{{ $ofc->id }}">{{ $ofc->name }}</option>
                         @endforeach
                     </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                    <div>
+                        <label for="edit_user_upload_perm" class="block text-slate-700 mb-1">Izin Upload Data Donatur</label>
+                        <select id="edit_user_upload_perm" name="can_upload_donors" x-model="editForm.can_upload_donors" class="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-[#063f5c] focus:outline-hidden cursor-pointer">
+                            <option value="default">Ikuti Default Peran</option>
+                            <option value="1">Izinkan</option>
+                            <option value="0">Blokir</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="edit_user_download_perm" class="block text-slate-700 mb-1">Izin Download Data Donatur</label>
+                        <select id="edit_user_download_perm" name="can_download_donors" x-model="editForm.can_download_donors" class="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 min-h-[44px] text-xs focus:border-[#063f5c] focus:outline-hidden cursor-pointer">
+                            <option value="default">Ikuti Default Peran</option>
+                            <option value="1">Izinkan</option>
+                            <option value="0">Blokir</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
                     <button type="button" @click="showEditModal = false" class="px-4 py-2.5 min-h-[44px] bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl font-bold transition-colors">Batal</button>
@@ -419,7 +477,7 @@
                     </div>
                     <ul class="list-disc list-inside space-y-1 text-xs leading-relaxed text-slate-600">
                         <li><strong>Kolom Standar:</strong> Nama Lengkap, Email, Peran / Hak Akses, Password, No. Telp, Kantor / Cabang.</li>
-                        <li><strong>Pilihan Hak Akses (Role):</strong> <code>admin</code> (Super Admin), <code>marketing</code>, <code>media</code>, <code>operator</code>, <code>finance</code>, <code>program_manager</code>, <code>crm_staff</code>, <code>field_worker</code>, <code>user</code> (Donatur).</li>
+                        <li><strong>Pilihan Hak Akses (Role):</strong> <code>admin</code> (Super Admin), <code>crm_staff</code>, <code>cs_web</code>, <code>data_analyst</code>, <code>marketing</code>, <code>media</code>, <code>operator</code>, <code>finance</code>, <code>program_manager</code>, <code>field_worker</code>, <code>user</code> (Donatur).</li>
                         <li><strong>Password:</strong> Kosongkan jika ingin memakai password default (<code>password123</code>).</li>
                         <li><strong>Duplikasi Email:</strong> Akun dengan email yang sudah ada akan otomatis diperbarui datanya tanpa membuat akun duplikat.</li>
                     </ul>
@@ -451,7 +509,9 @@ function userManagement() {
             email: '',
             role: 'user',
             phone: '',
-            office_id: ''
+            office_id: '',
+            can_upload_donors: 'default',
+            can_download_donors: 'default'
         },
         deleteTarget: {
             id: null,
@@ -467,7 +527,9 @@ function userManagement() {
                 email: user.email,
                 role: user.role,
                 phone: user.phone || '',
-                office_id: user.office_id || ''
+                office_id: user.office_id || '',
+                can_upload_donors: user.can_upload_donors ?? 'default',
+                can_download_donors: user.can_download_donors ?? 'default'
             };
             this.showEditModal = true;
         },

@@ -24,6 +24,9 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'can_login',
+        'can_upload_donors',
+        'can_download_donors',
         'gender',
         'phone',
         'address',
@@ -59,6 +62,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'prospect_date' => 'date',
+            'can_login' => 'boolean',
         ];
     }
 
@@ -95,6 +99,8 @@ class User extends Authenticatable
     public const ROLE_FINANCE = 'finance';
     public const ROLE_PROGRAM_MANAGER = 'program_manager';
     public const ROLE_CRM_STAFF = 'crm_staff';
+    public const ROLE_CS_WEB = 'cs_web';
+    public const ROLE_DATA_ANALYST = 'data_analyst';
     public const ROLE_FIELD_WORKER = 'field_worker';
     public const ROLE_MARKETING = 'marketing';
     public const ROLE_MEDIA = 'media';
@@ -136,6 +142,16 @@ class User extends Authenticatable
         return $this->role === self::ROLE_CRM_STAFF;
     }
 
+    public function isCsWeb(): bool
+    {
+        return $this->role === self::ROLE_CS_WEB;
+    }
+
+    public function isDataAnalyst(): bool
+    {
+        return $this->role === self::ROLE_DATA_ANALYST;
+    }
+
     public function isFieldWorker(): bool
     {
         return $this->role === self::ROLE_FIELD_WORKER;
@@ -159,6 +175,8 @@ class User extends Authenticatable
             self::ROLE_FINANCE,
             self::ROLE_PROGRAM_MANAGER,
             self::ROLE_CRM_STAFF,
+            self::ROLE_CS_WEB,
+            self::ROLE_DATA_ANALYST,
             self::ROLE_MARKETING,
             self::ROLE_MEDIA,
             self::ROLE_FIELD_WORKER,
@@ -173,6 +191,8 @@ class User extends Authenticatable
             self::ROLE_FINANCE => 'Staff Keuangan',
             self::ROLE_PROGRAM_MANAGER => 'Manager Program',
             self::ROLE_CRM_STAFF => 'Staff CRM & Telemarketing',
+            self::ROLE_CS_WEB => 'CS Web',
+            self::ROLE_DATA_ANALYST => 'Data Analyst',
             self::ROLE_FIELD_WORKER => 'Petugas Lapangan',
             self::ROLE_MARKETING => 'Staff Marketing & Meta Ads',
             self::ROLE_MEDIA => 'Staff Media & Konten',
@@ -205,8 +225,19 @@ class User extends Authenticatable
             self::ROLE_CRM_STAFF => in_array($menuKey, [
                 'dashboard', 'harpa', 'analytics', 'donor_badges', 'prospect_media', 'prospect_methods',
                 'prospect_types', 'prospect_responses', 'targets', 'donors_list', 'donors_dashboard',
+                'transactions_list', 'transactions_dashboard',
                 'prospects_list', 'potential_donors', 'prospects_dashboard', 'target_vs_achievement',
                 'rfm_dashboard', 'attendance', 'tasks'
+            ]),
+            self::ROLE_CS_WEB => in_array($menuKey, [
+                'dashboard', 'harpa', 'analytics', 'donor_badges', 'donors_list', 'donors_dashboard',
+                'transactions_list', 'transactions_dashboard', 'prospects_list', 'potential_donors',
+                'prospects_dashboard', 'rfm_dashboard', 'attendance', 'tasks'
+            ]),
+            self::ROLE_DATA_ANALYST => in_array($menuKey, [
+                'dashboard', 'harpa', 'analytics', 'donor_badges', 'donors_list', 'donors_dashboard',
+                'transactions_list', 'transactions_dashboard', 'target_vs_achievement',
+                'rfm_dashboard', 'distribution_dashboard', 'attendance', 'tasks'
             ]),
             self::ROLE_MARKETING => in_array($menuKey, [
                 'dashboard', 'marketing_dashboard', 'marketing_input', 'analytics', 'campaigns', 'attendance', 'tasks'
@@ -220,6 +251,48 @@ class User extends Authenticatable
             ]),
             default => false,
         };
+    }
+
+    /**
+     * Hak akses ekspor / unduh data donatur (List Donatur, DB_BLAST, Rekap, Daftar Kirim, Nomor Mati, Laporan Analitik).
+     * Default: hanya Super Admin, CRM, CS Web, dan Data Analyst; bisa diatur per pengguna oleh Super Admin.
+     */
+    public function canDownloadDonorData(): bool
+    {
+        if ($this->isAdmin()) {
+            return true;
+        }
+
+        if ($this->can_download_donors !== null) {
+            return (bool) $this->can_download_donors;
+        }
+
+        return in_array($this->role, [
+            self::ROLE_CRM_STAFF,
+            self::ROLE_CS_WEB,
+            self::ROLE_DATA_ANALYST,
+        ], true);
+    }
+
+    /**
+     * Hak akses unggah, ubah, dan hapus satu per satu data donatur & transaksi.
+     * Default: hanya Super Admin, CRM, CS Web, dan Data Analyst; bisa diatur per pengguna oleh Super Admin.
+     */
+    public function canUploadManageDonorData(): bool
+    {
+        if ($this->isAdmin()) {
+            return true;
+        }
+
+        if ($this->can_upload_donors !== null) {
+            return (bool) $this->can_upload_donors;
+        }
+
+        return in_array($this->role, [
+            self::ROLE_CRM_STAFF,
+            self::ROLE_CS_WEB,
+            self::ROLE_DATA_ANALYST,
+        ], true);
     }
 
     // Relations

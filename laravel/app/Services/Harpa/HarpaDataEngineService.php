@@ -823,14 +823,9 @@ class HarpaDataEngineService
             }
             TransaksiDonasi::insert($transaksiInserts);
         }
-        unset($rawInserts, $transaksiInserts);
-
-        try {
-            $this->syncHarpaBatchToWeb($webSyncRows, $allCampaigns);
-        } catch (\Throwable $syncErr) {
-            Log::warning("Gagal sinkron batch ke List Donatur: " . $syncErr->getMessage());
-        }
-        unset($webSyncRows);
+        unset($rawInserts, $transaksiInserts, $webSyncRows);
+        // Impor donasi tidak lagi membuat akun login donatur atau otomatis menempelkan campaign di tabel donations.
+        // Sinkronisasi ke List Donatur dilakukan secara sadar oleh Super Admin via tombol POST Sinkronkan Data Harpa.
     }
 
     /**
@@ -1237,9 +1232,10 @@ class HarpaDataEngineService
         DB::beginTransaction();
         try {
             $deletedNow = 0;
+            $deletedDonors = 0;
 
             $txRows = DB::table('transaksi_donasi')
-                ->select('donasi_id', 'ref_asal')
+                ->select('donasi_id', 'ref_asal', 'donatur_id')
                 ->where('sumber_data', $source)
                 ->where('batch_tarik', 'like', $prefix)
                 ->limit($limit)
@@ -1248,6 +1244,11 @@ class HarpaDataEngineService
             if ($txRows->isNotEmpty()) {
                 $donasiIds = $txRows->pluck('donasi_id')->all();
                 $refs = $txRows->pluck('ref_asal')->filter()->values()->all();
+                $candidateDonaturIds = $txRows->pluck('donatur_id')
+                    ->filter(fn($id) => $this->isRealDonaturId($id))
+                    ->unique()
+                    ->values()
+                    ->all();
 
                 DB::table('donations')->whereIn('transaction_id', $donasiIds)->delete();
 
@@ -1269,6 +1270,49 @@ class HarpaDataEngineService
                 $deletedNow = DB::table('transaksi_donasi')
                     ->whereIn('donasi_id', $donasiIds)
                     ->delete();
+
+                // Hapus donatur & akun non-login yang hanya terbentuk dari batch ini (tidak punya transaksi lain)
+                if (!empty($candidateDonaturIds)) {
+                    $stillHasTx = DB::table('transaksi_donasi')
+                        ->whereIn('donatur_id', $candidateDonaturIds)
+                        ->distinct()
+                        ->pluck('donatur_id')
+                        ->flip()
+                        ->all();
+
+                    $orphanIds = array_values(array_filter(
+                        $candidateDonaturIds,
+                        fn($did) => !isset($stillHasTx[$did])
+                    ));
+
+                    if (!empty($orphanIds)) {
+                        $hasDonorIdCol = Schema::hasColumn('users', 'donor_id');
+                        $hasCanLoginCol = Schema::hasColumn('users', 'can_login');
+
+                        if ($hasDonorIdCol) {
+                            $userDelQuery = DB::table('users')
+                                ->where('role', 'user')
+                                ->whereIn('donor_id', $orphanIds)
+                                ->whereNotExists(function ($q) {
+                                    $q->select(DB::raw(1))
+                                        ->from('donations')
+                                        ->whereColumn('donations.user_id', 'users.id');
+                                });
+                            if ($hasCanLoginCol) {
+                                $userDelQuery->where(function ($q) {
+                                    $q->where('can_login', false)
+                                        ->orWhere('email', 'like', 'donor_%@donor.harpa.id');
+                                });
+                            } else {
+                                $userDelQuery->where('email', 'like', 'donor_%@donor.harpa.id');
+                            }
+                            $userDelQuery->delete();
+                        }
+
+                        DB::table('master_nomor')->whereIn('donatur_id', $orphanIds)->delete();
+                        $deletedDonors = DB::table('master_donatur')->whereIn('donatur_id', $orphanIds)->delete();
+                    }
+                }
             } else {
                 // Bersihkan sisa baris raw jika ada setelah transaksi_donasi habis
                 if ($source === 'WA') {
@@ -1310,11 +1354,12 @@ class HarpaDataEngineService
                 'status'         => $done ? 'ALL_DONE' : 'CONTINUE',
                 'done'           => $done,
                 'deleted_now'    => $deletedNow,
+                'deleted_donors' => $deletedDonors,
                 'remaining_rows' => $remaining,
                 'source'         => $source,
                 'periode'        => $periode,
                 'message'        => $done
-                    ? "Batch impor {$source} periode {$periode} berhasil dihapus bersih dari sistem."
+                    ? "Batch impor {$source} periode {$periode} beserta donatur & akun yang hanya terbentuk dari batch ini berhasil dihapus bersih."
                     : "Menghapus batch {$source} ({$periode}), tersisa " . number_format($remaining) . " baris...",
             ];
         } catch (\Throwable $e) {
@@ -2708,25 +2753,37 @@ class HarpaDataEngineService
     public function syncHarpaBatchToWeb(array $rows, $allCampaigns): array
     {
         if (empty($rows)) {
-            return ['synced_donors' => 0, 'synced_donations' => 0];
+            return [
+                'synced_donors'     => 0,
+                'added_donors'      => 0,
+                'updated_donors'    => 0,
+                'skipped_donors'    => 0,
+                'synced_donations'  => 0,
+                'skipped_donations' => 0,
+            ];
         }
 
         $this->ensureNormalizedSchema();
         $hasDonorIdCol = Schema::hasColumn('users', 'donor_id');
+        $hasCanLoginCol = Schema::hasColumn('users', 'can_login');
         $hasDonPayViaCol = Schema::hasColumn('donations', 'payment_via_id');
+        $hasIsImportedCol = Schema::hasColumn('donations', 'is_imported');
 
         DB::disableQueryLog();
         $now = now();
         $nowStr = $now->toDateTimeString();
-        $defaultCampaignId = $allCampaigns->firstWhere('status', 'approved')?->id ?? $allCampaigns->first()?->id;
 
         $paymentVias = PaymentVia::all(['id', 'name', 'provider']);
 
-        // Preload semua user donatur secara ringan (stdClass, hemat RAM untuk 50k+ baris)
+        // Preload semua record donatur di tabel users (role = user)
         $usersByPhone = [];
         $usersByEmail = [];
+        $usersByDonorId = [];
         $userSelectCols = $hasDonorIdCol ? ['id', 'name', 'phone', 'email', 'donor_id'] : ['id', 'name', 'phone', 'email'];
         foreach (DB::table('users')->select($userSelectCols)->where('role', 'user')->get() as $u) {
+            if ($hasDonorIdCol && !empty($u->donor_id)) {
+                $usersByDonorId[$u->donor_id] = $u;
+            }
             if (!empty($u->phone)) {
                 $usersByPhone[$u->phone] = $u;
                 if (str_starts_with($u->phone, '62')) {
@@ -2745,18 +2802,28 @@ class HarpaDataEngineService
             $takenEmails[strtolower($em)] = true;
         }
 
-        // Hitung hash bcrypt SATU KALI saja di luar loop
-        $placeholderHash = bcrypt(Str::random(24));
-        $touchedUserIds = [];
+        $placeholderHash = bcrypt(Str::random(32));
+        $addedDonorsCount = 0;
+        $updatedUserIds = [];
+        $skippedUserIds = [];
+        $skippedSystemCount = 0;
         $insertedDonationsCount = 0;
+        $skippedDonationsCount = 0;
 
-        // Proses per chunk 2.000 baris di dalam transaksi DB agar SQLite/MySQL bebas fsync lambat
         foreach (array_chunk($rows, 2000) as $syncChunk) {
             $pendingNewUsers = [];
             $pendingUserUpdates = [];
             $preparedRows = [];
 
             foreach ($syncChunk as $row) {
+                $donaturId = $row['donatur_id'] ?? null;
+
+                // Jangan pernah menjadikan penanda sistem TANPA-NOMOR atau DNR-ERR sebagai donatur di List Donatur
+                if (in_array(strtoupper(trim((string) $donaturId)), ['TANPA-NOMOR', 'DNR-ERR'], true)) {
+                    $skippedSystemCount++;
+                    continue;
+                }
+
                 $rawPhone = (string)($row['phone'] ?? '');
                 $cleanPhone = null;
                 if ($rawPhone !== '') {
@@ -2764,7 +2831,9 @@ class HarpaDataEngineService
                     $cleanPhone = $norm['number'];
                     if (!$cleanPhone && preg_match('/^[0-9]+$/', $rawPhone)) {
                         $cleanPhone = $rawPhone;
-                        if (str_starts_with($cleanPhone, '0')) {
+                        if (str_starts_with($cleanPhone, '620')) {
+                            $cleanPhone = preg_replace('/^620+/', '62', $cleanPhone);
+                        } elseif (str_starts_with($cleanPhone, '0')) {
                             $cleanPhone = '62' . substr($cleanPhone, 1);
                         } elseif (str_starts_with($cleanPhone, '8')) {
                             $cleanPhone = '62' . $cleanPhone;
@@ -2777,13 +2846,21 @@ class HarpaDataEngineService
                     ? strtolower(trim((string)$rawEmail))
                     : null;
 
+                // Lewati jika tidak punya identitas nomor HP/email/DNR valid
+                if (!$cleanPhone && !$cleanEmail && !$this->isRealDonaturId($donaturId)) {
+                    $skippedSystemCount++;
+                    continue;
+                }
+
                 $rawName = (string)($row['name'] ?? 'Donatur');
-                $cleanName = !empty($rawName) && !in_array(strtoupper(trim($rawName)), ['TOTAL', 'NO', 'NAMA', 'DONATUR'])
+                $cleanName = !empty($rawName) && !in_array(strtoupper(trim($rawName)), ['TOTAL', 'NO', 'NAMA', 'DONATUR', 'TANPA-NOMOR', 'DNR-ERR'])
                     ? trim($rawName)
                     : 'Donatur';
 
                 $user = null;
-                if ($cleanPhone && isset($usersByPhone[$cleanPhone])) {
+                if ($this->isRealDonaturId($donaturId) && isset($usersByDonorId[$donaturId])) {
+                    $user = $usersByDonorId[$donaturId];
+                } elseif ($cleanPhone && isset($usersByPhone[$cleanPhone])) {
                     $user = $usersByPhone[$cleanPhone];
                 } elseif ($cleanPhone && str_starts_with($cleanPhone, '62') && isset($usersByPhone['0' . substr($cleanPhone, 2)])) {
                     $user = $usersByPhone['0' . substr($cleanPhone, 2)];
@@ -2794,7 +2871,7 @@ class HarpaDataEngineService
                 $pendingEmail = null;
                 $resolvedName = $cleanName;
                 if ($user) {
-                    $touchedUserIds[$user->id] = true;
+                    // Jangan menimpa data yang sudah diisi/diubah tim di List Donatur; hanya lengkapi field yang kosong
                     $updates = [];
                     if ((empty($user->name) || $user->name === 'Donatur') && $cleanName !== 'Donatur') {
                         $user->name = $cleanName;
@@ -2810,21 +2887,25 @@ class HarpaDataEngineService
                         $takenEmails[$cleanEmail] = true;
                         $usersByEmail[$cleanEmail] = $user;
                     }
-                    if ($hasDonorIdCol && empty($user->donor_id) && $this->isRealDonaturId($row['donatur_id'] ?? null)) {
-                        $user->donor_id = $row['donatur_id'];
-                        $updates['donor_id'] = $row['donatur_id'];
+                    if ($hasDonorIdCol && empty($user->donor_id) && $this->isRealDonaturId($donaturId)) {
+                        $user->donor_id = $donaturId;
+                        $updates['donor_id'] = $donaturId;
+                        $usersByDonorId[$donaturId] = $user;
                     }
                     if (!empty($updates)) {
                         $updates['updated_at'] = $nowStr;
                         $pendingUserUpdates[$user->id] = array_merge($pendingUserUpdates[$user->id] ?? [], $updates);
+                        $updatedUserIds[$user->id] = true;
+                    } else {
+                        $skippedUserIds[$user->id] = true;
                     }
                     $resolvedName = $user->name;
                 } else {
-                    $pendingKey = $cleanPhone ?: ($cleanEmail ?: 'anon:' . ($row['donatur_id'] ?: $row['donasi_id']));
+                    $pendingKey = $cleanPhone ?: ($cleanEmail ?: 'dnr:' . $donaturId);
                     if (!isset($pendingNewUsers[$pendingKey])) {
                         $safeEmail = $cleanEmail;
                         if (!$safeEmail || isset($takenEmails[$safeEmail])) {
-                            $baseSeed = $cleanPhone ?: ($row['donatur_id'] ? strtolower($row['donatur_id']) : Str::random(8));
+                            $baseSeed = $cleanPhone ?: ($donaturId ? strtolower($donaturId) : Str::random(8));
                             $safeEmail = 'donor_' . $baseSeed . '@donor.harpa.id';
                             while (isset($takenEmails[$safeEmail])) {
                                 $safeEmail = 'donor_' . $baseSeed . '_' . rand(100, 999) . '@donor.harpa.id';
@@ -2845,8 +2926,12 @@ class HarpaDataEngineService
                             'created_at'  => $createdAt,
                             'updated_at'  => $nowStr,
                         ];
+                        if ($hasCanLoginCol) {
+                            // Bukan akun login: tidak bisa dipakai login dan tidak tampil di Kelola Pengguna staf
+                            $newUserPayload['can_login'] = false;
+                        }
                         if ($hasDonorIdCol) {
-                            $newUserPayload['donor_id'] = $this->isRealDonaturId($row['donatur_id'] ?? null) ? $row['donatur_id'] : null;
+                            $newUserPayload['donor_id'] = $this->isRealDonaturId($donaturId) ? $donaturId : null;
                         }
                         $pendingNewUsers[$pendingKey] = $newUserPayload;
                     }
@@ -2864,7 +2949,7 @@ class HarpaDataEngineService
                     'via_bayar'      => $row['via_bayar'] ?: 'Transfer Bank',
                     'payment_via_id' => $row['payment_via_id'] ?? $this->resolvePaymentViaId($row['via_bayar'] ?? null, $paymentVias),
                     'source'         => $row['source'] ?? 'HARPA',
-                    'donatur_id'     => $row['donatur_id'] ?? null,
+                    'donatur_id'     => $donaturId,
                     'user_id'        => $user?->id,
                     'pending_email'  => $pendingEmail,
                     'donor_name'     => $resolvedName,
@@ -2873,17 +2958,16 @@ class HarpaDataEngineService
                 ];
             }
 
-            // Eksekusi semua update + insert chunk ini dalam 1 transaksi DB
             DB::beginTransaction();
             try {
                 foreach ($pendingUserUpdates as $uid => $uData) {
                     DB::table('users')->where('id', $uid)->update($uData);
                 }
 
-                // Batch insert user baru + update peta memori agar chunk selanjutnya mengenalinya
                 $newUserIdsByEmail = [];
                 if (!empty($pendingNewUsers)) {
                     $newUserValues = array_values($pendingNewUsers);
+                    $addedDonorsCount += count($newUserValues);
                     foreach (array_chunk($newUserValues, 500) as $chunk) {
                         DB::table('users')->insert($chunk);
                     }
@@ -2891,9 +2975,11 @@ class HarpaDataEngineService
                     foreach (array_chunk($insertedEmails, 500) as $emailChunk) {
                         foreach (DB::table('users')->select($userSelectCols)->whereIn('email', $emailChunk)->get() as $nu) {
                             $emLower = strtolower($nu->email);
-                            $touchedUserIds[$nu->id] = true;
                             $newUserIdsByEmail[$emLower] = $nu->id;
                             $usersByEmail[$emLower] = $nu;
+                            if ($hasDonorIdCol && !empty($nu->donor_id)) {
+                                $usersByDonorId[$nu->donor_id] = $nu;
+                            }
                             if (!empty($nu->phone)) {
                                 $usersByPhone[$nu->phone] = $nu;
                                 if (str_starts_with($nu->phone, '62')) {
@@ -2905,69 +2991,74 @@ class HarpaDataEngineService
                 }
                 unset($pendingNewUsers, $pendingUserUpdates);
 
-                if ($defaultCampaignId) {
-                    // Batch insert donations (hanya yang belum ada transaction_id-nya)
-                    $allDonasiIds = array_values(array_filter(array_column($preparedRows, 'donasi_id')));
-                    $existingDonationTxIds = [];
-                    foreach (array_chunk($allDonasiIds, 500) as $idChunk) {
-                        foreach (DB::table('donations')->whereIn('transaction_id', $idChunk)->pluck('transaction_id') as $tid) {
-                            $existingDonationTxIds[$tid] = true;
-                        }
+                // Batch insert donations (tanpa fallback ke Bantu Zhulfan; tandai is_imported = true)
+                $allDonasiIds = array_values(array_filter(array_column($preparedRows, 'donasi_id')));
+                $existingDonationTxIds = [];
+                foreach (array_chunk($allDonasiIds, 500) as $idChunk) {
+                    foreach (DB::table('donations')->whereIn('transaction_id', $idChunk)->pluck('transaction_id') as $tid) {
+                        $existingDonationTxIds[$tid] = true;
                     }
-
-                    $donationInserts = [];
-                    foreach ($preparedRows as $item) {
-                        $amount = $item['amount'];
-                        $donasiId = $item['donasi_id'];
-                        if ($amount <= 0 || !$donasiId || isset($existingDonationTxIds[$donasiId])) {
-                            continue;
-                        }
-                        $existingDonationTxIds[$donasiId] = true;
-
-                        $userId = $item['user_id'] ?? ($item['pending_email'] ? ($newUserIdsByEmail[strtolower($item['pending_email'])] ?? null) : null);
-                        $targetCampaignId = $item['campaign_id'] ?: $defaultCampaignId;
-                        $donationDateStr = !empty($item['tanggal'])
-                            ? ($item['tanggal'] . ' ' . ($item['jam'] ?: '00:00:00'))
-                            : $nowStr;
-
-                        $statusRaw = strtolower((string)$item['status_bayar']);
-                        $paymentStatus = in_array($statusRaw, ['waiting', 'pending', '0', 'menunggu']) ? 'Pending' : 'Success';
-                        $donaturId = $item['donatur_id'];
-                        $source = $item['source'];
-
-                        $donRow = [
-                            'campaign_id'    => $targetCampaignId,
-                            'user_id'        => $userId,
-                            'donor_name'     => $item['donor_name'],
-                            'donor_phone'    => $item['clean_phone'],
-                            'donor_email'    => $item['clean_email'],
-                            'amount'         => $amount,
-                            'payment_status' => $paymentStatus,
-                            'payment_method' => $item['via_bayar'],
-                            'bank'           => $item['via_bayar'],
-                            'donation_date'  => $donationDateStr,
-                            'transaction_id' => $donasiId,
-                            'notes'          => "Impor Data Harpa ({$source})" . ($donaturId ? " [{$donaturId}]" : ""),
-                            'created_at'     => $nowStr,
-                            'updated_at'     => $nowStr,
-                        ];
-                        if ($hasDonPayViaCol) {
-                            $donRow['payment_via_id'] = $item['payment_via_id'];
-                        }
-                        $donationInserts[] = $donRow;
-                        $insertedDonationsCount++;
-
-                        if (count($donationInserts) >= 500) {
-                            DB::table('donations')->insert($donationInserts);
-                            $donationInserts = [];
-                        }
-                    }
-
-                    if (!empty($donationInserts)) {
-                        DB::table('donations')->insert($donationInserts);
-                    }
-                    unset($donationInserts, $existingDonationTxIds, $allDonasiIds);
                 }
+
+                $donationInserts = [];
+                foreach ($preparedRows as $item) {
+                    $amount = $item['amount'];
+                    $donasiId = $item['donasi_id'];
+                    if ($amount <= 0 || !$donasiId || isset($existingDonationTxIds[$donasiId])) {
+                        if ($donasiId && isset($existingDonationTxIds[$donasiId])) {
+                            $skippedDonationsCount++;
+                        }
+                        continue;
+                    }
+                    $existingDonationTxIds[$donasiId] = true;
+
+                    $userId = $item['user_id'] ?? ($item['pending_email'] ? ($newUserIdsByEmail[strtolower($item['pending_email'])] ?? null) : null);
+                    // Jangan pernah menempelkan campaign default (Bantu Zhulfan); biarkan null bila belum dipetakan di Papan Kerja
+                    $targetCampaignId = $item['campaign_id'] ?: null;
+                    $donationDateStr = !empty($item['tanggal'])
+                        ? ($item['tanggal'] . ' ' . ($item['jam'] ?: '00:00:00'))
+                        : $nowStr;
+
+                    $statusRaw = strtolower((string)$item['status_bayar']);
+                    $paymentStatus = in_array($statusRaw, ['waiting', 'pending', '0', 'menunggu']) ? 'Pending' : 'Success';
+                    $donaturId = $item['donatur_id'];
+                    $source = $item['source'];
+
+                    $donRow = [
+                        'campaign_id'    => $targetCampaignId,
+                        'user_id'        => $userId,
+                        'donor_name'     => $item['donor_name'],
+                        'donor_phone'    => $item['clean_phone'],
+                        'donor_email'    => $item['clean_email'],
+                        'amount'         => $amount,
+                        'payment_status' => $paymentStatus,
+                        'payment_method' => $item['via_bayar'],
+                        'bank'           => $item['via_bayar'],
+                        'donation_date'  => $donationDateStr,
+                        'transaction_id' => $donasiId,
+                        'notes'          => "Impor Data Harpa ({$source})" . ($donaturId ? " [{$donaturId}]" : ""),
+                        'created_at'     => $nowStr,
+                        'updated_at'     => $nowStr,
+                    ];
+                    if ($hasIsImportedCol) {
+                        $donRow['is_imported'] = true;
+                    }
+                    if ($hasDonPayViaCol) {
+                        $donRow['payment_via_id'] = $item['payment_via_id'];
+                    }
+                    $donationInserts[] = $donRow;
+                    $insertedDonationsCount++;
+
+                    if (count($donationInserts) >= 500) {
+                        DB::table('donations')->insert($donationInserts);
+                        $donationInserts = [];
+                    }
+                }
+
+                if (!empty($donationInserts)) {
+                    DB::table('donations')->insert($donationInserts);
+                }
+                unset($donationInserts, $existingDonationTxIds, $allDonasiIds);
 
                 DB::commit();
             } catch (\Throwable $e) {
@@ -2977,9 +3068,18 @@ class HarpaDataEngineService
             unset($preparedRows, $newUserIdsByEmail);
         }
 
+        // Pastikan user yang ter-update tidak ikut terhitung di skipped
+        foreach (array_keys($updatedUserIds) as $uid) {
+            unset($skippedUserIds[$uid]);
+        }
+
         return [
-            'synced_donors'    => count($touchedUserIds),
-            'synced_donations' => $insertedDonationsCount,
+            'synced_donors'     => $addedDonorsCount + count($updatedUserIds),
+            'added_donors'      => $addedDonorsCount,
+            'updated_donors'    => count($updatedUserIds),
+            'skipped_donors'    => count($skippedUserIds) + $skippedSystemCount,
+            'synced_donations'  => $insertedDonationsCount,
+            'skipped_donations' => $skippedDonationsCount,
         ];
     }
 
@@ -3003,6 +3103,12 @@ class HarpaDataEngineService
     ): array {
         $this->ensureNormalizedSchema();
         $hasDonorIdCol = Schema::hasColumn('users', 'donor_id');
+        $hasCanLoginCol = Schema::hasColumn('users', 'can_login');
+        $hasIsImportedCol = Schema::hasColumn('donations', 'is_imported');
+
+        if (in_array(strtoupper(trim((string) $donaturId)), ['TANPA-NOMOR', 'DNR-ERR'], true)) {
+            return ['user' => null, 'donation' => null];
+        }
 
         // 1. Bersihkan & Normalisasi Nomor HP
         $cleanPhone = null;
@@ -3058,6 +3164,9 @@ class HarpaDataEngineService
                 'source_info' => 'Sistem Data Harpa (' . $source . ')',
                 'created_at'  => $tanggal ? Carbon::parse($tanggal) : now(),
             ];
+            if ($hasCanLoginCol) {
+                $newUserAttrs['can_login'] = false;
+            }
             if ($hasDonorIdCol) {
                 $newUserAttrs['donor_id'] = $this->isRealDonaturId($donaturId) ? $donaturId : null;
             }
@@ -3082,9 +3191,8 @@ class HarpaDataEngineService
         // 3. Simpan / Sinkronkan ke tabel donations (agar List Donatur memiliki total transaksi & latestDonation)
         $donation = null;
         if ($amount > 0 && $donasiId) {
-            $defaultCampaign = Campaign::where('status', 'approved')->first();
-            $defaultCampaignId = $defaultCampaign ? $defaultCampaign->id : 1;
-            $targetCampaignId = $campaignId ?: $defaultCampaignId;
+            // Jangan fallback ke campaign pertama (Bantu Zhulfan); biarkan null jika belum dipetakan
+            $targetCampaignId = $campaignId ?: null;
 
             $donationDateTime = now();
             if ($tanggal) {
@@ -3098,22 +3206,26 @@ class HarpaDataEngineService
             $paymentStatus = in_array(strtolower((string)$statusBayar), ['waiting', 'pending', '0', 'menunggu']) ? 'Pending' : 'Success';
             $resolvedPaymentViaId = $paymentViaId ?: $this->resolvePaymentViaId($viaBayar);
 
+            $donAttrs = [
+                'user_id'        => $user->id,
+                'payment_via_id' => $resolvedPaymentViaId,
+                'donor_name'     => $user->name,
+                'donor_phone'    => $cleanPhone,
+                'donor_email'    => $cleanEmail,
+                'campaign_id'    => $targetCampaignId,
+                'amount'         => $amount,
+                'payment_status' => $paymentStatus,
+                'payment_method' => $viaBayar ?: 'Transfer Bank',
+                'bank'           => $viaBayar,
+                'donation_date'  => $donationDateTime,
+                'notes'          => "Impor Data Harpa ({$source})" . ($donaturId ? " [{$donaturId}]" : ""),
+            ];
+            if ($hasIsImportedCol) {
+                $donAttrs['is_imported'] = true;
+            }
             $donation = Donation::updateOrCreate(
                 ['transaction_id' => $donasiId],
-                [
-                    'user_id'        => $user->id,
-                    'payment_via_id' => $resolvedPaymentViaId,
-                    'donor_name'     => $user->name,
-                    'donor_phone'    => $cleanPhone,
-                    'donor_email'    => $cleanEmail,
-                    'campaign_id'    => $targetCampaignId,
-                    'amount'         => $amount,
-                    'payment_status' => $paymentStatus,
-                    'payment_method' => $viaBayar ?: 'Transfer Bank',
-                    'bank'           => $viaBayar,
-                    'donation_date'  => $donationDateTime,
-                    'notes'          => "Impor Data Harpa ({$source})" . ($donaturId ? " [{$donaturId}]" : ""),
-                ]
+                $donAttrs
             );
         }
 
@@ -3160,7 +3272,9 @@ class HarpaDataEngineService
         $this->ensureNormalizedSchema();
 
         $allCampaigns = Campaign::select('id', 'status')->get();
-        $totalTx = DB::table('transaksi_donasi')->count();
+        $totalTx = DB::table('transaksi_donasi')
+            ->whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])
+            ->count();
         $totalOrphans = DB::table('master_donatur')
             ->whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])
             ->whereNotExists(function ($q) {
@@ -3193,13 +3307,21 @@ class HarpaDataEngineService
         if ($stage === 'tx') {
             $txSlice = DB::table('transaksi_donasi')
                 ->leftJoin('master_donatur', 'transaksi_donasi.donatur_id', '=', 'master_donatur.donatur_id')
+                ->whereNotIn('transaksi_donasi.donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])
                 ->select($txSelect)
                 ->orderBy('transaksi_donasi.donasi_id')
                 ->offset($offset)
                 ->limit($limit)
                 ->get();
 
-            $syncRes = ['synced_donors' => 0, 'synced_donations' => 0];
+            $syncRes = [
+                'synced_donors'     => 0,
+                'added_donors'      => 0,
+                'updated_donors'    => 0,
+                'skipped_donors'    => 0,
+                'synced_donations'  => 0,
+                'skipped_donations' => 0,
+            ];
             if ($txSlice->isNotEmpty()) {
                 $syncRes = $this->syncHarpaBatchToWeb($this->buildHarpaTxSyncRows($txSlice), $allCampaigns);
             }
@@ -3211,15 +3333,19 @@ class HarpaDataEngineService
             $isDone = ($nextStage === 'done');
 
             return [
-                'status'           => $isDone ? 'ALL_DONE' : 'CHUNK_DONE',
-                'done'             => $isDone,
-                'stage'            => $nextStage,
-                'next_offset'      => $hasMoreTx ? $nextOffset : 0,
-                'processed_now'    => $processed,
-                'total_tx'         => $totalTx,
-                'total_orphans'    => $totalOrphans,
-                'synced_donors'    => $syncRes['synced_donors'],
-                'synced_donations' => $syncRes['synced_donations'],
+                'status'            => $isDone ? 'ALL_DONE' : 'CHUNK_DONE',
+                'done'              => $isDone,
+                'stage'             => $nextStage,
+                'next_offset'       => $hasMoreTx ? $nextOffset : 0,
+                'processed_now'     => $processed,
+                'total_tx'          => $totalTx,
+                'total_orphans'     => $totalOrphans,
+                'synced_donors'     => $syncRes['synced_donors'],
+                'added_donors'      => $syncRes['added_donors'],
+                'updated_donors'    => $syncRes['updated_donors'],
+                'skipped_donors'    => $syncRes['skipped_donors'],
+                'synced_donations'  => $syncRes['synced_donations'],
+                'skipped_donations' => $syncRes['skipped_donations'],
             ];
         }
 
@@ -3258,22 +3384,33 @@ class HarpaDataEngineService
 
         $syncRes = !empty($rows)
             ? $this->syncHarpaBatchToWeb($rows, $allCampaigns)
-            : ['synced_donors' => 0, 'synced_donations' => 0];
+            : [
+                'synced_donors'     => 0,
+                'added_donors'      => 0,
+                'updated_donors'    => 0,
+                'skipped_donors'    => 0,
+                'synced_donations'  => 0,
+                'skipped_donations' => 0,
+            ];
 
         $processed = $dnrSlice->count();
         $nextOffset = $offset + $processed;
         $isDone = ($nextOffset >= $totalOrphans || $processed === 0);
 
         return [
-            'status'           => $isDone ? 'ALL_DONE' : 'CHUNK_DONE',
-            'done'             => $isDone,
-            'stage'            => $isDone ? 'done' : 'donors',
-            'next_offset'      => $nextOffset,
-            'processed_now'    => $processed,
-            'total_tx'         => $totalTx,
-            'total_orphans'    => $totalOrphans,
-            'synced_donors'    => $syncRes['synced_donors'],
-            'synced_donations' => $syncRes['synced_donations'],
+            'status'            => $isDone ? 'ALL_DONE' : 'CHUNK_DONE',
+            'done'              => $isDone,
+            'stage'             => $isDone ? 'done' : 'donors',
+            'next_offset'       => $nextOffset,
+            'processed_now'     => $processed,
+            'total_tx'          => $totalTx,
+            'total_orphans'     => $totalOrphans,
+            'synced_donors'     => $syncRes['synced_donors'],
+            'added_donors'      => $syncRes['added_donors'],
+            'updated_donors'    => $syncRes['updated_donors'],
+            'skipped_donors'    => $syncRes['skipped_donors'],
+            'synced_donations'  => $syncRes['synced_donations'],
+            'skipped_donations' => $syncRes['skipped_donations'],
         ];
     }
 

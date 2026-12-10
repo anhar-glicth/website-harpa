@@ -150,11 +150,11 @@
                                     </div>
                                 </div>
 
-                                <!-- Checkbox Commit Langsung jika Lolos -->
+                                <!-- Checkbox Commit Langsung (tidak tercentang bawaan agar nomor baru dicek dulu di Papan Kerja) -->
                                 <div class="flex items-start gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200">
-                                    <input type="checkbox" id="commit_directly" name="commit_directly" value="1" checked class="w-4 h-4 mt-0.5 rounded border-slate-400 text-primary-600 focus:ring-primary-600">
+                                    <input type="checkbox" id="commit_directly" name="commit_directly" value="1" class="w-4 h-4 mt-0.5 rounded border-slate-400 text-[#063f5c] focus:ring-[#063f5c] cursor-pointer">
                                     <label for="commit_directly" class="text-xs text-slate-700 font-semibold cursor-pointer">
-                                        <strong>Proses &amp; Daftarkan Donatur Otomatis:</strong> Jika nomor belum pernah terdaftar, otomatis daftarkan ke data induk donatur (DNRxxxxxx) dan daftar nomor dalam satu transaksi.
+                                        <strong>Proses &amp; Daftarkan Donatur Otomatis (Opsional):</strong> Jika tidak dicentang (bawaan), nomor baru dan judul campaign yang belum dipetakan akan ditahan dulu di Papan Kerja untuk diperiksa sebelum didaftarkan.
                                     </label>
                                 </div>
 
@@ -795,7 +795,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         <div class="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200 text-xs text-slate-800 space-y-1">
             <p>Batch target: <strong id="harpaBatchDeleteLabel" class="text-rose-800"></strong> (<strong id="harpaBatchDeleteCount"></strong> baris)</p>
-            <p class="text-slate-600 leading-relaxed">Aksi ini menghapus data transaksi impor dari tabel <code class="font-mono text-slate-800">transaksi_donasi</code>, data mentah <code class="font-mono text-slate-800">raw</code>, sinkronisasi <code class="font-mono text-slate-800">donations</code>, dan log tarikan periode ini.</p>
+            <p class="text-slate-600 leading-relaxed">Aksi ini menghapus data transaksi impor dari tabel <code class="font-mono text-slate-800">transaksi_donasi</code>, data mentah <code class="font-mono text-slate-800">raw</code>, salinan di <code class="font-mono text-slate-800">donations</code>, log tarikan periode ini, serta <strong class="text-slate-800">donatur, nomor, dan data sinkron yang hanya terbentuk dari batch ini</strong>.</p>
         </div>
 
         <div class="space-y-1.5">

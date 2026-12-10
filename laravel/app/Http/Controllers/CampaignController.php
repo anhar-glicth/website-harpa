@@ -12,14 +12,14 @@ class CampaignController extends Controller
     public function index(Request $request)
     {
         $category = $request->query('category');
-        $query = Campaign::where('status', 'approved');
+        $query = Campaign::publicVisible();
 
         if ($category) {
             $query->where('category', $category);
         }
 
         $campaigns = $query->latest()->paginate(9);
-        $categories = Campaign::where('status', 'approved')->distinct()->pluck('category')->filter();
+        $categories = Campaign::publicVisible()->distinct()->pluck('category')->filter();
 
         return view('campaigns.index', compact('campaigns', 'categories', 'category'));
     }
@@ -32,7 +32,7 @@ class CampaignController extends Controller
             $q->latest();
         }])->findOrFail($id);
 
-        if ($campaign->status !== 'approved') {
+        if ($campaign->status !== 'approved' || !empty($campaign->is_internal)) {
             $user = Auth::user();
             if (!$user || (!$user->hasAdminAccess() && (int) $campaign->author_id !== (int) $user->id)) {
                 abort(404);

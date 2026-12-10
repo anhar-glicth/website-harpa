@@ -91,6 +91,10 @@ class HarpaDataController extends Controller
      */
     public function papanKerjaApprove(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengubah atau memetakan data donatur.');
+        }
+
         $action = $request->input('action');
 
         if ($action === 'register_donor') {
@@ -185,8 +189,8 @@ class HarpaDataController extends Controller
     {
         try {
             $user = Auth::user();
-            if (!$user || (!$user->isAdmin() && !$user->isFinance())) {
-                return redirect()->route('admin.harpa.papan_kerja')->with('error', 'Akses ditolak: Hanya Super Admin atau Staff Keuangan yang berhak menghapus transaksi.');
+            if (!$user || !$user->canUploadManageDonorData()) {
+                return redirect()->route('admin.harpa.papan_kerja')->with('error', 'Akses ditolak: Hanya Super Admin, CRM, CS Web, Data Analyst, atau staf berizin yang berhak menghapus transaksi.');
             }
 
             DB::beginTransaction();
@@ -242,6 +246,10 @@ class HarpaDataController extends Controller
      */
     public function storeManualDonation(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah atau menambah data donasi.');
+        }
+
         // Sanitasi input nominal dari titik, koma, spasi, atau format Rp
         if ($request->has('nominal')) {
             $rawNominal = preg_replace('/[^0-9]/', '', (string)$request->nominal);
@@ -400,6 +408,10 @@ class HarpaDataController extends Controller
      */
     public function importDonationsSubmit(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah data donasi.');
+        }
+
         @set_time_limit(300);
         @ini_set('memory_limit', '512M');
 
@@ -460,6 +472,13 @@ class HarpaDataController extends Controller
      */
     public function importDonationsPrepare(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah data donasi.',
+            ], 403);
+        }
+
         @set_time_limit(300);
         @ini_set('memory_limit', '512M');
 
@@ -536,6 +555,13 @@ class HarpaDataController extends Controller
      */
     public function importDonationsChunk(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah data donasi.',
+            ], 403);
+        }
+
         $request->validate([
             'token'       => 'required|string',
             'chunk_index' => 'required|integer|min:0',
@@ -653,6 +679,10 @@ class HarpaDataController extends Controller
      */
     public function importBlastSubmit(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah data blast.');
+        }
+
         @set_time_limit(300);
         @ini_set('memory_limit', '512M');
 
@@ -752,6 +782,10 @@ class HarpaDataController extends Controller
      */
     public function importWbsSubmit(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah hasil WBS Pro.');
+        }
+
         $request->validate([
             'file'        => 'required|file|max:15360',
             'batch_label' => 'nullable|string|max:100',
@@ -781,6 +815,10 @@ class HarpaDataController extends Controller
      */
     public function storeManualDeadNumber(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengubah status nomor donatur.');
+        }
+
         $request->validate([
             'no_hp'       => 'required|string|max:50',
             'status_wa'   => 'required|in:0,1',
@@ -1140,6 +1178,10 @@ class HarpaDataController extends Controller
      */
     public function exportDaftarKirim(Request $request, string $type)
     {
+        if (!Auth::user()?->canDownloadDonorData()) {
+            return redirect()->route('admin.harpa.daftar_kirim')->with('error', 'Akses ditolak: Hanya Super Admin, CRM, CS Web, Data Analyst, atau staf berizin yang dapat mengekspor Daftar Kirim.');
+        }
+
         $bulan = $request->query('bulan');
         $sumber = $request->query('sumber');
         $maskPhone = (bool)$request->query('mask', false);
@@ -1394,6 +1436,10 @@ class HarpaDataController extends Controller
      */
     public function updateNomorBaru(Request $request)
     {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk memperbarui nomor donatur.');
+        }
+
         $request->validate([
             'donatur_id' => 'required|string',
             'no_hp_lama' => 'required|string',
@@ -1465,6 +1511,10 @@ class HarpaDataController extends Controller
      */
     public function exportLaporanAnalitik(Request $request, string $type)
     {
+        if (!Auth::user()?->canDownloadDonorData()) {
+            return redirect()->route('admin.harpa.laporan')->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengekspor data laporan donatur.');
+        }
+
         $filename = "laporan_{$type}_" . date('Ymd_His') . ".csv";
 
         return response()->streamDownload(function () use ($type, $request) {
@@ -1595,6 +1645,10 @@ class HarpaDataController extends Controller
      */
     public function exportWorkbook(Request $request, string $workbook)
     {
+        if (!Auth::user()?->canDownloadDonorData()) {
+            return back()->with('error', 'Akses ditolak: Hanya Super Admin, CRM, CS Web, Data Analyst, atau staf berizin yang dapat mengekspor data donatur.');
+        }
+
         @ini_set('memory_limit', '512M');
         @set_time_limit(300);
 
@@ -1658,6 +1712,10 @@ class HarpaDataController extends Controller
      */
     public function exportRekapSegmen(Request $request)
     {
+        if (!Auth::user()?->canDownloadDonorData()) {
+            return redirect()->route('admin.harpa.rekap')->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengekspor Rekap data donatur.');
+        }
+
         $segmen = $request->query('segmen');
         $search = $request->query('search');
         $data = $this->engine->getRekapSegments($segmen ?: null, $search ?: null);
@@ -1695,6 +1753,10 @@ class HarpaDataController extends Controller
      */
     public function exportBlastHistory(Request $request)
     {
+        if (!Auth::user()?->canDownloadDonorData()) {
+            return redirect()->route('admin.harpa.blast_history')->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengekspor riwayat blast.');
+        }
+
         $filename = 'harpa_riwayat_blast_' . date('Ymd_His') . '.csv';
 
         return response()->streamDownload(function () {
@@ -1720,6 +1782,10 @@ class HarpaDataController extends Controller
      */
     public function exportWbsPro(Request $request)
     {
+        if (!Auth::user()?->canDownloadDonorData()) {
+            return redirect()->route('admin.harpa.wbs')->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengekspor data Nomor Mati.');
+        }
+
         $filename = 'harpa_nomor_mati_wbs_' . date('Ymd_His') . '.csv';
 
         return response()->streamDownload(function () {

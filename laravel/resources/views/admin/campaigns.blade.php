@@ -365,6 +365,13 @@
                     </div>
                 </div>
 
+                <div class="flex items-start gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                    <input id="create_camp_internal" type="checkbox" name="is_internal" value="1" class="w-4 h-4 mt-0.5 rounded border-slate-400 text-[#063f5c] focus:ring-[#063f5c] cursor-pointer">
+                    <label for="create_camp_internal" class="text-xs text-slate-700 font-semibold cursor-pointer leading-relaxed">
+                        <strong class="text-slate-900">Campaign Internal (Sembunyikan dari halaman publik):</strong> Kampanye tidak tampil di beranda/halaman donasi publik, tetapi tetap bisa dipilih saat pemetaan alias di Papan Kerja.
+                    </label>
+                </div>
+
                 <div>
                     <label for="create_camp_foto" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-1.5">Foto Sampul Kampanye</label>
                     <input id="create_camp_foto" type="file" name="foto" accept="image/*"
@@ -465,6 +472,13 @@
                             <option value="rejected">Rejected (Nonaktif/Ditolak)</option>
                         </select>
                     </div>
+                </div>
+
+                <div class="flex items-start gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                    <input id="edit_camp_internal" type="checkbox" name="is_internal" value="1" :checked="Boolean(editModal.data.is_internal)" @change="editModal.data.is_internal = $event.target.checked" class="w-4 h-4 mt-0.5 rounded border-slate-400 text-[#063f5c] focus:ring-[#063f5c] cursor-pointer">
+                    <label for="edit_camp_internal" class="text-xs text-slate-700 font-semibold cursor-pointer leading-relaxed">
+                        <strong class="text-slate-900">Campaign Internal (Sembunyikan dari halaman publik):</strong> Kampanye tetap dapat dipilih pada pemetaan alias di Papan Kerja.
+                    </label>
                 </div>
 
                 <div>

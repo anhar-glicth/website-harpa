@@ -46,6 +46,19 @@ class LoginRequest extends FormRequest
         $password = (string) $this->input('password');
         $loginField = filter_var($loginInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
+        // Blokir login untuk record donatur hasil impor yang bukan akun login
+        $candidate = \App\Models\User::where($loginField, $loginInput)->first();
+        if ($candidate && (
+            ($candidate->can_login === false) ||
+            ($candidate->role === 'user' && str_ends_with(strtolower((string) $candidate->email), '@donor.harpa.id'))
+        )) {
+            RateLimiter::hit($this->throttleKey());
+
+            throw ValidationException::withMessages([
+                'email' => trans('auth.failed'),
+            ]);
+        }
+
         if (! Auth::attempt([$loginField => $loginInput, 'password' => $password], $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
