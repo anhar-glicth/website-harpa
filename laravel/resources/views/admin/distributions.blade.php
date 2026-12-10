@@ -22,9 +22,11 @@
         distribution_date: '',
         city: '',
         province: '',
+        latitude: '',
+        longitude: '',
         asnaf: '',
         source_of_fund: 'Infak/Shodaqoh',
-        status: 'Tersalur',
+        status: 'Final',
         notes: ''
     },
     openEdit(item) {
@@ -41,9 +43,11 @@
             distribution_date: item.distribution_date ? item.distribution_date.substring(0, 10) : '',
             city: item.city ?? '',
             province: item.province ?? '',
+            latitude: item.latitude ?? '',
+            longitude: item.longitude ?? '',
             asnaf: item.asnaf ?? '',
             source_of_fund: item.source_of_fund ?? 'Infak/Shodaqoh',
-            status: item.status ?? 'Tersalur',
+            status: item.status ?? 'Final',
             notes: item.notes ?? ''
         };
         this.showEditModal = true;
@@ -198,6 +202,8 @@
                             <label for="dist_adv_status" class="block text-xs font-black uppercase text-slate-600 mb-1">Status Penyaluran</label>
                             <select id="dist_adv_status" name="status" class="w-full px-3 py-2 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800">
                                 <option value="">-- Semua Status --</option>
+                                <option value="Draf" {{ request('status') === 'Draf' ? 'selected' : '' }}>Draf</option>
+                                <option value="Final" {{ request('status') === 'Final' ? 'selected' : '' }}>Final</option>
                                 <option value="Tersalur" {{ request('status') === 'Tersalur' ? 'selected' : '' }}>Tersalur</option>
                                 <option value="Proses" {{ request('status') === 'Proses' ? 'selected' : '' }}>Proses</option>
                             </select>
@@ -247,6 +253,7 @@
                                 <th class="pb-4">Tgl Insert</th>
                                 <th class="pb-4">Kota/Kab</th>
                                 <th class="pb-4">Provinsi</th>
+                                <th class="pb-4">Status</th>
                                 <th class="pb-4 text-right">Aksi</th>
                             </tr>
                         </thead>
@@ -283,6 +290,19 @@
                                     <td class="py-4 text-slate-600">
                                         {{ $item->province ?: '-' }}
                                     </td>
+                                    <td class="py-4 whitespace-nowrap">
+                                        @php
+                                            $st = $item->status ?: 'Final';
+                                            $stClass = match($st) {
+                                                'Draf' => 'bg-amber-50 text-amber-800 border-amber-300',
+                                                'Proses' => 'bg-sky-50 text-sky-800 border-sky-300',
+                                                default => 'bg-emerald-50 text-emerald-800 border-emerald-300',
+                                            };
+                                        @endphp
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border {{ $stClass }}">
+                                            {{ $st }}
+                                        </span>
+                                    </td>
                                     <td class="py-4">
                                         <div class="flex items-center justify-end gap-1.5">
                                             <button type="button" @click="openEdit({{ json_encode($item) }})"
@@ -300,7 +320,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="10" class="py-14 text-center text-slate-600 font-bold uppercase tracking-wider">
+                                    <td colspan="11" class="py-14 text-center text-slate-600 font-bold uppercase tracking-wider">
                                         <i class="fa-solid fa-folder-open text-3xl block text-slate-500 mb-3" aria-hidden="true"></i>
                                         Belum ada data penyaluran.
                                     </td>
@@ -445,9 +465,24 @@
                     <div>
                         <label for="add_dist_status" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Status</label>
                         <select id="add_dist_status" name="status" class="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800">
+                            <option value="Draf">Draf</option>
+                            <option value="Final" selected>Final</option>
                             <option value="Tersalur">Tersalur</option>
                             <option value="Proses">Proses</option>
                         </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="add_dist_lat" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Latitude Peta <span class="text-slate-500 font-normal lowercase">(opsional)</span></label>
+                        <input id="add_dist_lat" type="number" step="any" name="latitude" placeholder="Contoh: -8.583333"
+                               class="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-semibold text-slate-800 placeholder:text-slate-500">
+                    </div>
+                    <div>
+                        <label for="add_dist_lng" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Longitude Peta <span class="text-slate-500 font-normal lowercase">(opsional)</span></label>
+                        <input id="add_dist_lng" type="number" step="any" name="longitude" placeholder="Contoh: 116.116667"
+                               class="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-semibold text-slate-800 placeholder:text-slate-500">
                     </div>
                 </div>
 
@@ -599,9 +634,24 @@
                     <div>
                         <label for="edit_dist_status" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Status</label>
                         <select id="edit_dist_status" name="status" x-model="editData.status" class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none">
+                            <option value="Draf">Draf</option>
+                            <option value="Final">Final</option>
                             <option value="Tersalur">Tersalur</option>
                             <option value="Proses">Proses</option>
                         </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="edit_dist_lat" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Latitude Peta <span class="text-slate-500 font-normal lowercase">(opsional)</span></label>
+                        <input id="edit_dist_lat" type="number" step="any" name="latitude" x-model="editData.latitude" placeholder="Contoh: -8.583333"
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-semibold text-slate-800 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="edit_dist_lng" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1">Longitude Peta <span class="text-slate-500 font-normal lowercase">(opsional)</span></label>
+                        <input id="edit_dist_lng" type="number" step="any" name="longitude" x-model="editData.longitude" placeholder="Contoh: 116.116667"
+                               class="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-semibold text-slate-800 focus:outline-none">
                     </div>
                 </div>
 

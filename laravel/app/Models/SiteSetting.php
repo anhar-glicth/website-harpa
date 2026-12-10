@@ -18,5 +18,7 @@ class SiteSetting extends Model
         'stats_beneficiaries',
         'stats_projects',
         'stats_volunteers',
+        'attendance_gdrive_url',
+        'attendance_late_time',
     ];
 }

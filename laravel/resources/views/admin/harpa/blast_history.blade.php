@@ -36,14 +36,12 @@
                             <i class="fa-solid fa-file-arrow-down text-slate-300" aria-hidden="true"></i>
                             Template (.CSV)
                         </a>
-                        <button type="button" onclick="document.getElementById('modal-manual-blast').classList.remove('hidden')" class="inline-flex items-center min-h-[44px] gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#063f5c] text-slate-800 hover:text-[#063f5c] font-bold text-xs uppercase tracking-wider shadow-xs transition-colors cursor-pointer">
-                            <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
-                            + Catat Manual
-                        </button>
-                        <button type="button" onclick="document.getElementById('modal-upload-blast').classList.remove('hidden')" class="inline-flex items-center min-h-[44px] gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs uppercase tracking-wider shadow-xs transition-colors cursor-pointer">
+                        @if(Auth::user()->canUploadManageDonorData())
+                        <button type="button" onclick="document.getElementById('modal-upload-blast').classList.remove('hidden')" class="inline-flex items-center min-h-[44px] gap-2 px-5 py-2.5 rounded-xl bg-[#063f5c] hover:bg-[#04324a] text-white font-bold text-xs uppercase tracking-wider shadow-xs transition-colors cursor-pointer">
                             <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
                             Unggah Ekspor Everpro
                         </button>
+                        @endif
                     </div>
                 </div>
         <!-- Flash Messages -->
@@ -57,6 +55,153 @@
             <div role="alert" class="p-3.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-rose-600 text-slate-800 text-xs font-medium flex items-center gap-3 shadow-xs">
                 <i class="fa-solid fa-circle-xmark text-rose-600 text-sm shrink-0" aria-hidden="true"></i>
                 <span class="font-semibold">{{ session('error') }}</span>
+            </div>
+        @endif
+
+        <!-- LAYAR PERIKSA 2 LANGKAH UNGGAH BLAST -->
+        @if(!empty($blastPreview))
+            <div class="bg-white rounded-3xl border-2 border-[#063f5c] p-6 sm:p-8 shadow-sm space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                    <div>
+                        <span class="text-xs font-black uppercase tracking-wider text-amber-800">Layar Periksa Unggahan Blast (Belum Tersimpan)</span>
+                        <h2 class="text-base font-montserrat font-black text-slate-900 mt-0.5">File: {{ $blastPreview['file_name'] ?? '-' }}</h2>
+                    </div>
+                    <form action="{{ route('admin.harpa.blast.submit') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="cancel_preview" value="1">
+                        <button type="submit" class="min-h-[44px] px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer">Batalkan Unggahan</button>
+                    </form>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                    <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <span class="text-slate-600 font-bold block">Akan Masuk</span>
+                        <span class="text-lg font-black text-emerald-800">{{ number_format($blastPreview['will_import'] ?? 0) }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                        <span class="text-slate-600 font-bold block">Dobel (Ditolak)</span>
+                        <span class="text-lg font-black text-amber-800">{{ number_format($blastPreview['duplicate_count'] ?? 0) }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <span class="text-slate-600 font-bold block">Tanpa BROADCAST ID</span>
+                        <span class="text-lg font-black text-slate-800">{{ number_format($blastPreview['no_broadcast_id_count'] ?? 0) }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <span class="text-slate-600 font-bold block">Status Kosong</span>
+                        <span class="text-lg font-black text-slate-800">{{ number_format($blastPreview['empty_status_count'] ?? 0) }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
+                        <span class="text-slate-600 font-bold block">Nomor Non-62</span>
+                        <span class="text-lg font-black text-rose-800">{{ number_format($blastPreview['invalid_numbers_count'] ?? 0) }}</span>
+                    </div>
+                </div>
+
+                <form action="{{ route('admin.harpa.blast.submit') }}" method="POST" class="space-y-4">
+                    @csrf
+                    <input type="hidden" name="confirm_token" value="{{ $blastPreview['token'] }}">
+                    @if(!empty($blastPreview['broadcast_groups']))
+                        <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-black uppercase">
+                                    <tr>
+                                        <th class="py-2.5 px-3">BROADCAST ID</th>
+                                        <th class="py-2.5 px-3">Jumlah Baris</th>
+                                        <th class="py-2.5 px-3">Jenis Broadcast</th>
+                                        <th class="py-2.5 px-3">Tanggal</th>
+                                        <th class="py-2.5 px-3">Campaign (Opsional)</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-200">
+                                    @foreach($blastPreview['broadcast_groups'] as $grp)
+                                        <tr>
+                                            <td class="py-2.5 px-3 font-mono font-bold text-[#063f5c]">{{ $grp['broadcast_id'] }}</td>
+                                            <td class="py-2.5 px-3 font-bold">{{ number_format($grp['count']) }}</td>
+                                            <td class="py-2.5 px-3">
+                                                <select name="broadcast_meta[{{ $grp['broadcast_id'] }}][jenis]" aria-label="Jenis untuk {{ $grp['broadcast_id'] }}" class="min-h-[40px] border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold bg-white cursor-pointer">
+                                                    <option value="jumat" {{ ($grp['jenis'] ?? '') === 'jumat' ? 'selected' : '' }}>Jumat</option>
+                                                    <option value="payday" {{ ($grp['jenis'] ?? '') === 'payday' ? 'selected' : '' }}>Payday</option>
+                                                    <option value="perkenalan" {{ ($grp['jenis'] ?? '') === 'perkenalan' ? 'selected' : '' }}>Perkenalan</option>
+                                                </select>
+                                            </td>
+                                            <td class="py-2.5 px-3">
+                                                <input type="date" name="broadcast_meta[{{ $grp['broadcast_id'] }}][tanggal]" aria-label="Tanggal untuk {{ $grp['broadcast_id'] }}" value="{{ $grp['first_date'] }}" class="min-h-[40px] border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold bg-white">
+                                            </td>
+                                            <td class="py-2.5 px-3">
+                                                <select name="broadcast_meta[{{ $grp['broadcast_id'] }}][campaign_id]" aria-label="Campaign untuk {{ $grp['broadcast_id'] }}" class="min-h-[40px] border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white max-w-[220px] cursor-pointer">
+                                                    <option value="">-- Opsional --</option>
+                                                    @foreach($campaigns ?? [] as $camp)
+                                                        <option value="{{ $camp->id }}">{{ $camp->title }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                    <div class="flex justify-end gap-2">
+                        <button type="submit" class="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#063f5c] hover:bg-[#04324a] text-white font-bold text-xs uppercase tracking-wider shadow-xs cursor-pointer">
+                            <i class="fa-solid fa-floppy-disk mr-1.5" aria-hidden="true"></i> Simpan ke Database
+                        </button>
+                    </div>
+                </form>
+            </div>
+        @endif
+
+        <!-- KELOLA PER BROADCAST ID (Perbaiki Label / Hapus per Broadcast) -->
+        @if(!empty($broadcastSummary) && $broadcastSummary->count() > 0)
+            <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+                <div class="pb-3 border-b border-slate-200">
+                    <h2 class="text-sm font-montserrat font-black uppercase tracking-wider text-slate-800">Kelola Label &amp; Hapus per BROADCAST ID</h2>
+                    <p class="text-xs text-slate-600 mt-0.5">Perbaiki jenis/tanggal broadcast atau hapus satu broadcast tertentu tanpa menghapus seluruh riwayat.</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-black uppercase">
+                            <tr>
+                                <th class="py-2.5 px-3">BROADCAST ID</th>
+                                <th class="py-2.5 px-3">Label Saat Ini</th>
+                                <th class="py-2.5 px-3">Jumlah Baris</th>
+                                <th class="py-2.5 px-3">Perbaiki Label</th>
+                                @if(Auth::user()->isAdmin())<th class="py-2.5 px-3 text-right">Hapus</th>@endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($broadcastSummary as $bs)
+                                <tr>
+                                    <td class="py-2.5 px-3 font-mono font-bold text-[#063f5c]">{{ $bs->broadcast_id }}</td>
+                                    <td class="py-2.5 px-3 font-semibold text-slate-700">{{ $bs->batch_label ?: '-' }}</td>
+                                    <td class="py-2.5 px-3 font-bold">{{ number_format($bs->total_rows) }}</td>
+                                    <td class="py-2.5 px-3">
+                                        @if(Auth::user()->canUploadManageDonorData())
+                                        <form action="{{ route('admin.harpa.blast.update_broadcast') }}" method="POST" class="flex flex-wrap items-center gap-1.5">
+                                            @csrf
+                                            <input type="hidden" name="broadcast_id" value="{{ $bs->broadcast_id }}">
+                                            <select name="batch_type" aria-label="Ubah jenis {{ $bs->broadcast_id }}" class="min-h-[38px] border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold bg-white cursor-pointer">
+                                                <option value="jumat">Jumat</option>
+                                                <option value="payday">Payday</option>
+                                                <option value="perkenalan">Perkenalan</option>
+                                            </select>
+                                            <input type="date" name="batch_date" aria-label="Ubah tanggal {{ $bs->broadcast_id }}" value="{{ $bs->first_ts ? \Carbon\Carbon::parse($bs->first_ts)->toDateString() : date('Y-m-d') }}" class="min-h-[38px] border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white">
+                                            <button type="submit" class="min-h-[38px] px-3 py-1 rounded-lg bg-[#063f5c] hover:bg-[#04324a] text-white font-bold text-xs cursor-pointer">Simpan</button>
+                                        </form>
+                                        @endif
+                                    </td>
+                                    @if(Auth::user()->isAdmin())
+                                    <td class="py-2.5 px-3 text-right">
+                                        <form action="{{ route('admin.harpa.blast.delete_broadcast') }}" method="POST" onsubmit="return confirm('Hapus seluruh baris untuk BROADCAST ID {{ $bs->broadcast_id }}?')">
+                                            @csrf
+                                            <input type="hidden" name="broadcast_id" value="{{ $bs->broadcast_id }}">
+                                            <button type="submit" class="min-h-[38px] px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs cursor-pointer">Hapus</button>
+                                        </form>
+                                    </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
             </div>
         @endif
 

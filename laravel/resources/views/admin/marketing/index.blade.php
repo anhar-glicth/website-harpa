@@ -127,6 +127,17 @@
                         </select>
                     </div>
 
+                    <!-- Filter Tahap Progres Campaign -->
+                    <div>
+                        <label for="mkt_idx_stage" class="block text-xs font-black uppercase tracking-wider text-slate-600 mb-1.5">Tahap Progres</label>
+                        <select id="mkt_idx_stage" name="campaign_stage" class="w-full min-h-[44px] text-xs font-bold text-slate-700 py-2 rounded-xl border-slate-300">
+                            <option value="ALL">Semua Tahap</option>
+                            @foreach(($stages ?? \App\Models\MarketingAdsData::STAGES) as $stKey => $stLabel)
+                                <option value="{{ $stKey }}" {{ ($stage ?? 'ALL') === $stKey ? 'selected' : '' }}>{{ $stLabel }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
                     @if(isset($programsList) && count($programsList) > 0)
                     <!-- Filter Program Donasi -->
                     <div>
@@ -283,11 +294,20 @@
                                     @endif
                                 </td>
 
-                                <!-- Status -->
-                                <td class="py-3.5 px-4 text-center">
-                                    <span class="text-xs font-bold uppercase {{ $ad->status === 'ACTIVE' ? 'text-emerald-700' : ($ad->status === 'PAUSED' ? 'text-amber-800' : 'text-slate-600') }}">
+                                <!-- Status & Tahap Progres -->
+                                <td class="py-3.5 px-4 text-center space-y-1.5">
+                                    <span class="block text-xs font-bold uppercase {{ $ad->status === 'ACTIVE' ? 'text-emerald-700' : ($ad->status === 'PAUSED' ? 'text-amber-800' : 'text-slate-600') }}">
                                         {{ $ad->status }}
                                     </span>
+                                    <form method="POST" action="{{ route('admin.marketing.update_stage', $ad->id) }}">
+                                        @csrf
+                                        <select name="campaign_stage" onchange="this.form.submit()" aria-label="Tahap progres {{ $ad->campaign_name }}"
+                                                class="text-[11px] font-bold text-[#063f5c] bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 max-w-[140px] cursor-pointer">
+                                            @foreach(($stages ?? \App\Models\MarketingAdsData::STAGES) as $stKey => $stLabel)
+                                                <option value="{{ $stKey }}" {{ ($ad->campaign_stage ?: 'tayang') === $stKey ? 'selected' : '' }}>{{ $stLabel }}</option>
+                                            @endforeach
+                                        </select>
+                                    </form>
                                 </td>
 
                                 <!-- Aksi -->

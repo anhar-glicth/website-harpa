@@ -183,6 +183,39 @@
                 </div>
             </div>
 
+            <!-- Alur Progres Digital Campaign (6 Tahap) -->
+            <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                        <h2 class="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                            <i class="fa-solid fa-diagram-project text-[#063f5c]" aria-hidden="true"></i>
+                            Alur Progres Digital Campaign
+                        </h2>
+                        <p class="text-xs text-slate-600 font-medium mt-0.5">
+                            Pantau tahapan persiapan hingga evaluasi setiap campaign iklan digital. Klik tahap untuk melihat daftarnya.
+                        </p>
+                    </div>
+                    <a href="{{ route('admin.marketing.index') }}" class="text-xs font-bold text-[#063f5c] hover:underline">
+                        Kelola Semua Tahap
+                    </a>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    @foreach(($stages ?? \App\Models\MarketingAdsData::STAGES) as $stageKey => $stageLabel)
+                        @php
+                            $stCount = $stageCounts[$stageKey] ?? 0;
+                        @endphp
+                        <a href="{{ route('admin.marketing.index', ['campaign_stage' => $stageKey]) }}"
+                           class="group p-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white hover:border-[#063f5c] transition-colors flex flex-col justify-between gap-2 min-h-[84px]">
+                            <span class="text-[11px] font-bold text-slate-600 group-hover:text-[#063f5c] leading-snug">{{ $stageLabel }}</span>
+                            <div class="flex items-baseline justify-between">
+                                <span class="text-xl font-black font-montserrat text-slate-900 tabular-nums">{{ number_format($stCount) }}</span>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">item</span>
+                            </div>
+                        </a>
+                    @endforeach
+                </div>
+            </div>
+
             <!-- Visual Analytics: Charts Section -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 

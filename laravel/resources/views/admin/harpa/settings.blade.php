@@ -102,9 +102,45 @@
                     </div>
 
                     <div>
-                        <label for="perkenalan_grace_days" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Masa Jumat Baru (Hari)</label>
-                        <input id="perkenalan_grace_days" type="number" name="perkenalan_grace_days" value="{{ \App\Models\Harpa\HarpaSetting::get('perkenalan_grace_days', 28) }}" min="7" max="90" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
-                        <span class="text-xs text-slate-600 mt-1 block">Bawaan: 28 hari (masuk daftar Kirim Jumat Baru)</span>
+                        <label for="masa_uji_jumat" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Masa Uji Donatur Baru (Jumat)</label>
+                        <input id="masa_uji_jumat" type="number" name="masa_uji_jumat" value="{{ \App\Models\Harpa\HarpaSetting::get('masa_uji_jumat', 4) }}" min="1" max="12" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Bawaan: 4 Jumat (aturan 30 Nov)</span>
+                    </div>
+
+                    <div>
+                        <label for="payday_rotation_map" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Pola Rotasi Payday Bulanan</label>
+                        <input id="payday_rotation_map" type="text" name="payday_rotation_map" value="{{ \App\Models\Harpa\HarpaSetting::get('payday_rotation_map', '5->1,2->3,3->4,4->5,baru->2') }}" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-xs font-mono font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Contoh: 5->1,2->3,3->4,4->5,baru->2</span>
+                    </div>
+
+                    <div>
+                        <label for="payday_max_rounds" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Batas Putaran Payday</label>
+                        <input id="payday_max_rounds" type="number" name="payday_max_rounds" value="{{ \App\Models\Harpa\HarpaSetting::get('payday_max_rounds', 5) }}" min="1" max="12" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Berhenti setelah 5 putaran tanpa donasi</span>
+                    </div>
+
+                    <div>
+                        <label for="payday_campaign_ids" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">ID Kampanye Payday Bulan Ini</label>
+                        <input id="payday_campaign_ids" type="text" name="payday_campaign_ids" value="{{ \App\Models\Harpa\HarpaSetting::get('payday_campaign_ids', '') }}" placeholder="Contoh: 12,15" class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-xs font-mono font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Pisahkan dengan koma untuk identifikasi donatur payday</span>
+                    </div>
+
+                    <div>
+                        <label for="donasi_terakhir_max_bulan" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Jendela AKTIF Donatur (Bulan)</label>
+                        <input id="donasi_terakhir_max_bulan" type="number" name="donasi_terakhir_max_bulan" value="{{ \App\Models\Harpa\HarpaSetting::get('donasi_terakhir_max_bulan', 3) }}" min="0" max="36" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Bawaan: 3 bulan (WA success sejak tgl 1)</span>
+                    </div>
+
+                    <div>
+                        <label for="blast_start_date" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Tanggal Awal Lacak Tak Baca</label>
+                        <input id="blast_start_date" type="date" name="blast_start_date" min="2026-06-12" value="{{ \App\Models\Harpa\HarpaSetting::get('blast_start_date', '2026-06-12') }}" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Tidak boleh lebih awal dari 2026-06-12</span>
+                    </div>
+
+                    <div>
+                        <label for="donatur_tak_baca_end_date" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Tanggal Akhir Lacak Tak Baca</label>
+                        <input id="donatur_tak_baca_end_date" type="date" name="donatur_tak_baca_end_date" value="{{ \App\Models\Harpa\HarpaSetting::get('donatur_tak_baca_end_date', '') }}" class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Kosongkan untuk otomatis sampai hari ini</span>
                     </div>
                 </div>
             </div>
@@ -144,6 +180,35 @@
                         <label for="threshold_days_fresh" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Batas Hari FRESH (Donatur Baru)</label>
                         <input id="threshold_days_fresh" type="number" name="threshold_days_fresh" value="{{ \App\Models\Harpa\HarpaSetting::get('threshold_days_fresh', 30) }}" min="1" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
                         <span class="text-xs text-slate-600 mt-1 block">Bawaan: 30 hari</span>
+                    </div>
+
+                    <div>
+                        <label for="threshold_days_potential_vs_dormant" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Batas Hari POTENTIAL vs DORMANT</label>
+                        <input id="threshold_days_potential_vs_dormant" type="number" name="threshold_days_potential_vs_dormant" value="{{ \App\Models\Harpa\HarpaSetting::get('threshold_days_potential_vs_dormant', 180) }}" min="1" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Bawaan: 180 hari</span>
+                    </div>
+
+                    <div>
+                        <label for="window_rfm_months" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Jendela RFM (Bulan)</label>
+                        <input id="window_rfm_months" type="number" name="window_rfm_months" value="{{ \App\Models\Harpa\HarpaSetting::get('window_rfm_months', 12) }}" min="1" max="60" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Bawaan: 12 bulan</span>
+                    </div>
+
+                    <div>
+                        <label for="rfm_reference_month" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Bulan Terakhir yang Dihitung (RFM)</label>
+                        <input id="rfm_reference_month" type="month" name="rfm_reference_month" value="{{ \App\Models\Harpa\HarpaSetting::get('rfm_reference_month', '') }}" class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-800 outline-none">
+                        <span class="text-xs text-slate-600 mt-1 block">Kosongkan untuk memakai bulan berjalan</span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="threshold_aktif_min_freq" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Min. Frekuensi AKTIF</label>
+                            <input id="threshold_aktif_min_freq" type="number" name="threshold_aktif_min_freq" value="{{ \App\Models\Harpa\HarpaSetting::get('threshold_aktif_min_freq', 1) }}" min="1" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
+                        </div>
+                        <div>
+                            <label for="threshold_loyal_min_freq" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Min. Frekuensi LOYAL</label>
+                            <input id="threshold_loyal_min_freq" type="number" name="threshold_loyal_min_freq" value="{{ \App\Models\Harpa\HarpaSetting::get('threshold_loyal_min_freq', 3) }}" min="1" required class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-primary-600 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none">
+                        </div>
                     </div>
                 </div>
             </div>

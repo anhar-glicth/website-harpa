@@ -38,11 +38,14 @@ class HarpaDataController extends Controller
         MasterDonatur::ensureSystemDonorsExist();
         $pendingData = session('harpa_pending_import');
 
-        // Alias campaign yang belum terpetakan di sistem
+        // Alias campaign yang belum terpetakan di sistem lengkap dengan jumlah baris & total nominal (Poin 8)
         $unmappedAliases = TransaksiDonasi::whereNull('campaign_id')
             ->whereNotNull('campaign_title_raw')
-            ->distinct('campaign_title_raw')
-            ->pluck('campaign_title_raw');
+            ->where('campaign_title_raw', '!=', '')
+            ->selectRaw('campaign_title_raw, COUNT(*) as jml_baris, SUM(nominal) as total_nominal')
+            ->groupBy('campaign_title_raw')
+            ->orderByDesc('jml_baris')
+            ->get();
 
         // Nomor belum terdaftar atau berstatus TANPA-NOMOR yang bisa diperbaiki
         $tanpaNomorTransactions = TransaksiDonasi::where('donatur_id', 'TANPA-NOMOR')
@@ -51,6 +54,35 @@ class HarpaDataController extends Controller
             ->get();
 
         $campaigns = Campaign::orderBy('title')->get();
+        $programGroups = \App\Models\ProgramGroup::orderBy('name')->get();
+
+        // Tabel kontrol unggah per bulan & per sumber (FH, IM, WA, Everpro, WBS Pro) (Poin 8)
+        $uploadControlMonths = [];
+        foreach (KontrolTarik::all() as $kt) {
+            $ym = (string) $kt->periode;
+            $src = strtoupper((string) $kt->sumber);
+            $uploadControlMonths[$ym][$src] = [
+                'uploaded' => true,
+                'rows'     => (int) $kt->jml_baris,
+                'total'    => (float) TransaksiDonasi::where('sumber_data', $src)->where('tanggal', 'like', "{$ym}%")->where('status_bayar', 'success')->sum('nominal'),
+            ];
+        }
+        foreach (KontrolBlast::all() as $kb) {
+            $ym = $kb->tgl_blast ? \Carbon\Carbon::parse($kb->tgl_blast)->format('Y-m') : date('Y-m');
+            $prev = $uploadControlMonths[$ym]['EVERPRO'] ?? ['uploaded' => true, 'rows' => 0, 'total' => 0];
+            $prev['rows'] += (int) $kb->jml_baris_export;
+            $uploadControlMonths[$ym]['EVERPRO'] = $prev;
+        }
+        foreach (RawCekWa::selectRaw("SUBSTR(tgl_cek, 1, 7) as ym, COUNT(*) as cnt")->groupBy('ym')->get() as $wbs) {
+            if (!empty($wbs->ym)) {
+                $uploadControlMonths[$wbs->ym]['WBS'] = [
+                    'uploaded' => true,
+                    'rows'     => (int) $wbs->cnt,
+                    'total'    => 0,
+                ];
+            }
+        }
+        krsort($uploadControlMonths);
 
         // Metrik Ringkasan Database Harpa (pakai nominal transaksi success agar sama dengan Laporan Analitik)
         $totalTransaksi = TransaksiDonasi::count();
@@ -77,6 +109,8 @@ class HarpaDataController extends Controller
             'unmappedAliases'        => $unmappedAliases,
             'tanpaNomorTransactions' => $tanpaNomorTransactions,
             'campaigns'              => $campaigns,
+            'programGroups'          => $programGroups,
+            'uploadControlMonths'    => $uploadControlMonths,
             'totalTransaksi'         => $totalTransaksi,
             'totalNominal'           => $totalNominal,
             'totalDonatur'           => $totalDonatur,
@@ -177,6 +211,61 @@ class HarpaDataController extends Controller
             }
 
             return back()->with('success', "Judul \"{$request->teks_asli}\" berhasil dipetakan ke campaign \"{$campaign->title}\".");
+        }
+
+        if ($action === 'create_and_map_campaign') {
+            $request->validate([
+                'teks_asli'        => 'required|string|max:255',
+                'campaign_title'   => 'required|string|max:255',
+                'program_group_id' => 'nullable|exists:program_groups,id',
+                'is_internal'      => 'nullable|boolean',
+            ]);
+
+            $group = $request->filled('program_group_id')
+                ? \App\Models\ProgramGroup::find($request->program_group_id)
+                : null;
+
+            $campData = [
+                'author_id'      => Auth::id(),
+                'group_id'       => $group?->id,
+                'title'          => trim($request->campaign_title),
+                'category'       => $group?->name ?: 'Kemanusiaan',
+                'description'    => 'Campaign dibuat langsung dari pemetaan Papan Kerja.',
+                'target_amount'  => 100000000,
+                'current_amount' => 0,
+                'status'         => 'approved',
+            ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('campaigns', 'is_internal')) {
+                $campData['is_internal'] = $request->boolean('is_internal', true);
+            }
+
+            $campaign = Campaign::create($campData);
+
+            RefCampaignAlias::updateOrCreate(
+                ['teks_asli' => trim($request->teks_asli)],
+                [
+                    'campaign_id'           => $campaign->id,
+                    'nama_campaign_standar' => $campaign->title,
+                    'program_id'            => $group?->id,
+                    'catatan'               => 'Campaign baru & alias dibuat otomatis dari Papan Kerja oleh ' . Auth::user()->name,
+                ]
+            );
+
+            $normTarget = $this->engine->normalizeCampaignTitle($request->teks_asli);
+            $matchingIds = TransaksiDonasi::whereNull('campaign_id')
+                ->whereNotNull('campaign_title_raw')
+                ->select('donasi_id', 'campaign_title_raw')
+                ->get()
+                ->filter(fn ($tx) => $this->engine->normalizeCampaignTitle($tx->campaign_title_raw) === $normTarget)
+                ->pluck('donasi_id')
+                ->all();
+
+            if (!empty($matchingIds)) {
+                TransaksiDonasi::whereIn('donasi_id', $matchingIds)
+                    ->update(['campaign_id' => $campaign->id]);
+            }
+
+            return back()->with('success', "Campaign baru \"{$campaign->title}\" berhasil dibuat, disimpan sebagai alias, dan diterapkan ke " . count($matchingIds) . " transaksi tertahan.");
         }
 
         return back()->with('info', 'Tidak ada aksi yang dijalankan.');
@@ -665,17 +754,26 @@ class HarpaDataController extends Controller
         $blasts = $query->paginate(25)->withQueryString();
         $diagnosa = $this->engine->getDiagnosaBlast();
         $kontrolBlast = KontrolBlast::latest('tgl_blast')->take(15)->get();
+        $broadcastSummary = RawBlast::selectRaw('broadcast_id, MIN(batch_tarik) as batch_label, MIN(timestamp_blast) as first_ts, COUNT(*) as total_rows')
+            ->groupBy('broadcast_id')
+            ->orderByDesc('first_ts')
+            ->take(30)
+            ->get();
+        $campaigns = Campaign::orderBy('title')->get(['id', 'title']);
 
         return view('admin.harpa.blast_history', [
-            'active'       => 'harpa_blast',
-            'blasts'       => $blasts,
-            'diagnosa'     => $diagnosa,
-            'kontrolBlast' => $kontrolBlast,
+            'active'           => 'harpa_blast',
+            'blasts'           => $blasts,
+            'diagnosa'         => $diagnosa,
+            'kontrolBlast'     => $kontrolBlast,
+            'broadcastSummary' => $broadcastSummary,
+            'campaigns'        => $campaigns,
+            'blastPreview'     => session('harpa_blast_preview'),
         ]);
     }
 
     /**
-     * Submit Impor Ekspor Blast Everpro.
+     * Submit Impor Ekspor Blast Everpro (2 langkah: layar periksa dulu, simpan setelah dikonfirmasi).
      */
     public function importBlastSubmit(Request $request)
     {
@@ -686,6 +784,58 @@ class HarpaDataController extends Controller
         @set_time_limit(300);
         @ini_set('memory_limit', '512M');
 
+        // Pembatalan layar periksa
+        if ($request->boolean('cancel_preview')) {
+            $preview = session('harpa_blast_preview');
+            if (!empty($preview['temp_path']) && @is_file($preview['temp_path'])) {
+                @unlink($preview['temp_path']);
+            }
+            session()->forget('harpa_blast_preview');
+            return redirect()->route('admin.harpa.blast_history')->with('success', 'Unggahan blast dibatalkan. Tidak ada data yang tersimpan.');
+        }
+
+        // Langkah 2: Konfirmasi simpan dari layar periksa
+        if ($request->filled('confirm_token')) {
+            $preview = session('harpa_blast_preview');
+            if (!$preview || ($preview['token'] ?? '') !== $request->input('confirm_token') || empty($preview['temp_path']) || !is_file($preview['temp_path'])) {
+                return redirect()->route('admin.harpa.blast_history')->with('error', 'Sesi layar periksa tidak ditemukan atau sudah kedaluwarsa. Silakan unggah ulang file.');
+            }
+
+            $perBroadcastMeta = [];
+            foreach ((array) $request->input('broadcast_meta', []) as $bid => $meta) {
+                $perBroadcastMeta[$bid] = [
+                    'jenis'       => $meta['jenis'] ?? 'jumat',
+                    'tanggal'     => $meta['tanggal'] ?? date('Y-m-d'),
+                    'campaign_id' => !empty($meta['campaign_id']) ? (int) $meta['campaign_id'] : null,
+                ];
+            }
+
+            try {
+                $res = $this->engine->processBlastImport(
+                    $preview['temp_path'],
+                    $preview['batch_label'],
+                    Auth::user()->name,
+                    $preview['extension'] ?? null,
+                    false,
+                    (bool) ($preview['convert_utc'] ?? true),
+                    $perBroadcastMeta
+                );
+
+                @unlink($preview['temp_path']);
+                session()->forget('harpa_blast_preview');
+
+                if ($res['status'] === 'SUCCESS') {
+                    return redirect()->route('admin.harpa.blast_history')->with('success', $res['message']);
+                }
+
+                return back()->with('error', $res['message'] ?? 'Gagal memproses data blast.');
+            } catch (\Throwable $e) {
+                Log::error('Harpa Confirm Blast Error: ' . $e->getMessage());
+                return back()->with('error', 'Terjadi kendala saat menyimpan data blast.');
+            }
+        }
+
+        // Langkah 1: Unggah & tampilkan layar periksa (dry run, belum disimpan ke DB)
         $request->validate([
             'file'        => 'required|file|max:51200',
             'batch_type'  => 'required|in:jumat,payday,perkenalan',
@@ -694,66 +844,92 @@ class HarpaDataController extends Controller
 
         $batchLabel = $request->batch_type . '-' . $request->batch_date;
         $file = $request->file('file');
-        $userName = Auth::user()->name;
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        $convertUtc = $request->has('convert_utc') ? $request->boolean('convert_utc') : true;
 
         try {
-            $res = $this->engine->processBlastImport(
-                $file->getRealPath(),
-                $batchLabel,
-                $userName,
-                $file->getClientOriginalExtension()
-            );
-
-            if ($res['status'] === 'SUCCESS') {
-                return redirect()->route('admin.harpa.blast_history')
-                    ->with('success', $res['message']);
+            $previewDir = storage_path('app/harpa_previews');
+            if (!is_dir($previewDir)) {
+                mkdir($previewDir, 0755, true);
             }
+            $token = (string) Str::uuid();
+            $tempPath = "{$previewDir}/blast_{$token}.{$ext}";
+            copy($file->getRealPath(), $tempPath);
 
-            return back()->with('error', $res['message'] ?? 'Gagal memproses data blast.');
+            $preview = $this->engine->processBlastImport($tempPath, $batchLabel, Auth::user()->name, $ext, true, $convertUtc);
+            $preview['token'] = $token;
+            $preview['temp_path'] = $tempPath;
+            $preview['extension'] = $ext;
+            $preview['convert_utc'] = $convertUtc;
+            $preview['file_name'] = $file->getClientOriginalName();
+
+            session(['harpa_blast_preview' => $preview]);
+
+            return redirect()->route('admin.harpa.blast_history')
+                ->with('success', 'File blast berhasil diperiksa. Periksa ringkasan & tetapkan jenis/campaign per BROADCAST ID lalu tekan Simpan.');
         } catch (\Throwable $e) {
-            Log::error('Harpa Import Blast Error: ' . $e->getMessage());
-            return back()->with('error', 'Terjadi kendala saat memproses file blast. Pastikan format file valid.');
+            Log::error('Harpa Import Blast Preview Error: ' . $e->getMessage());
+            return back()->with('error', 'Terjadi kendala saat memeriksa file blast. Pastikan format file valid.');
         }
     }
 
     /**
-     * Catat Riwayat Blast Secara Manual untuk Suatu Nomor.
+     * Perbaiki label / jenis / tanggal / campaign untuk satu BROADCAST ID tertentu (Poin 6).
+     */
+    public function updateBroadcastMeta(Request $request)
+    {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengubah metadata broadcast.');
+        }
+
+        $request->validate([
+            'broadcast_id' => 'required|string|max:120',
+            'batch_type'   => 'required|in:jumat,payday,perkenalan',
+            'batch_date'   => 'required|date',
+            'campaign_id'  => 'nullable|exists:campaigns,id',
+        ]);
+
+        $newLabel = $request->batch_type . '-' . $request->batch_date;
+        $updatePayload = ['batch_tarik' => $newLabel];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('raw_blast', 'jenis_broadcast')) {
+            $updatePayload['jenis_broadcast'] = $request->batch_type;
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('raw_blast', 'campaign_id')) {
+            $updatePayload['campaign_id'] = $request->filled('campaign_id') ? (int) $request->campaign_id : null;
+        }
+
+        $updated = RawBlast::where('broadcast_id', $request->broadcast_id)->update($updatePayload);
+
+        return back()->with('success', "Label BROADCAST ID {$request->broadcast_id} berhasil diperbarui ke {$newLabel} ({$updated} baris).");
+    }
+
+    /**
+     * Hapus unggahan blast per BROADCAST ID (Khusus Super Admin, Poin 6).
+     */
+    public function deleteBroadcast(Request $request)
+    {
+        if (!Auth::user()?->isAdmin()) {
+            return back()->with('error', 'Akses ditolak: Hanya Super Admin yang dapat menghapus data per BROADCAST ID.');
+        }
+
+        $request->validate([
+            'broadcast_id' => 'required|string|max:120',
+        ]);
+
+        $bid = $request->input('broadcast_id');
+        $deleted = RawBlast::where('broadcast_id', $bid)->delete();
+        RefPerkenalanTerkirim::where('broadcast_id', $bid)->delete();
+
+        return back()->with('success', "Data BROADCAST ID {$bid} ({$deleted} baris) berhasil dihapus. Anda dapat mengunggah ulang dengan label yang benar.");
+    }
+
+    /**
+     * Fitur Catat Manual Blast dinonaktifkan sesuai revisi Poin 6 (status resmi hanya dari ekspor Everpro).
      */
     public function storeManualBlast(Request $request)
     {
-        $request->validate([
-            'receiver_number' => 'required|string|max:50',
-            'status'          => 'required|in:READ,DELIVERED,SUCCESS,FAILED,LAINNYA',
-            'batch_type'      => 'required|in:jumat,payday,perkenalan',
-            'batch_date'      => 'required|date',
-            'catatan'         => 'nullable|string|max:255',
-        ]);
-
-        $norm = MasterNomor::normalize($request->receiver_number);
-        $phone = $norm['number'];
-        if (!$norm['is_valid'] || !$phone) {
-            return back()->withInput()->with('error', 'Format nomor HP tidak valid (wajib 628... panjang 11-14 digit).');
-        }
-
-        $batchLabel = $request->batch_type . '-' . $request->batch_date;
-        $broadcastId = 'MANUAL-' . strtoupper(Str::random(6)) . '-' . date('His');
-
-        RawBlast::create([
-            'receiver_number' => $phone,
-            'broadcast_id'    => $broadcastId,
-            'message_id'      => 'MSG-' . strtoupper(Str::random(8)),
-            'status'          => $request->status,
-            'timestamp_blast' => $request->batch_date . ' ' . date('H:i:s'),
-            'batch_tarik'     => $batchLabel,
-            'raw_json'        => json_encode([
-                'source'  => 'manual_input',
-                'user'    => Auth::user()->name,
-                'catatan' => $request->catatan,
-            ]),
-        ]);
-
         return redirect()->route('admin.harpa.blast_history')
-            ->with('success', "Riwayat blast manual untuk nomor {$phone} berhasil dicatat dengan status: {$request->status} ({$batchLabel})!");
+            ->with('error', 'Fitur Catat Manual Blast dinonaktifkan. Status riwayat blast resmi hanya berasal dari unggahan ekspor Everpro.');
     }
 
     /**
@@ -774,16 +950,49 @@ class HarpaDataController extends Controller
             'deadNumbers'  => $deadNumbers,
             'totalDead'    => $totalDead,
             'recentChecks' => $recentChecks,
+            'wbsPreview'   => session('harpa_wbs_preview'),
         ]);
     }
 
     /**
-     * Submit File Hasil Cek WBS Pro.
+     * Submit File Hasil Cek WBS Pro (2 langkah: layar periksa dulu, simpan setelah tombol Simpan ditekan).
      */
     public function importWbsSubmit(Request $request)
     {
         if (!Auth::user()?->canUploadManageDonorData()) {
             return back()->with('error', 'Akses ditolak: Anda tidak memiliki izin untuk mengunggah hasil WBS Pro.');
+        }
+
+        if ($request->boolean('cancel_preview')) {
+            $preview = session('harpa_wbs_preview');
+            if (!empty($preview['temp_path']) && @is_file($preview['temp_path'])) {
+                @unlink($preview['temp_path']);
+            }
+            session()->forget('harpa_wbs_preview');
+            return redirect()->route('admin.harpa.wbs')->with('success', 'Unggahan hasil WBS Pro dibatalkan. Tidak ada data yang tersimpan.');
+        }
+
+        if ($request->filled('confirm_token')) {
+            $preview = session('harpa_wbs_preview');
+            if (!$preview || ($preview['token'] ?? '') !== $request->input('confirm_token') || empty($preview['temp_path']) || !is_file($preview['temp_path'])) {
+                return redirect()->route('admin.harpa.wbs')->with('error', 'Sesi layar periksa WBS Pro tidak ditemukan. Silakan unggah ulang file.');
+            }
+
+            $res = $this->engine->processWbsDeadNumbersImport(
+                $preview['temp_path'],
+                $preview['batch_label'],
+                Auth::user()->name,
+                $preview['extension'] ?? null,
+                false
+            );
+
+            @unlink($preview['temp_path']);
+            session()->forget('harpa_wbs_preview');
+
+            if ($res['status'] === 'SUCCESS') {
+                return redirect()->route('admin.harpa.wbs')->with('success', $res['message']);
+            }
+            return back()->with('error', $res['message'] ?? 'Gagal memproses hasil WBS Pro.');
         }
 
         $request->validate([
@@ -793,21 +1002,26 @@ class HarpaDataController extends Controller
 
         $file = $request->file('file');
         $batchLabel = $request->batch_label ?: ('wbs-' . date('Y-m-d'));
-        $userName = Auth::user()->name;
+        $ext = strtolower((string) $file->getClientOriginalExtension());
 
-        $res = $this->engine->processWbsDeadNumbersImport(
-            $file->getRealPath(),
-            $batchLabel,
-            $userName,
-            $file->getClientOriginalExtension()
-        );
-
-        if ($res['status'] === 'SUCCESS') {
-            return redirect()->route('admin.harpa.wbs')
-                ->with('success', $res['message']);
+        $previewDir = storage_path('app/harpa_previews');
+        if (!is_dir($previewDir)) {
+            mkdir($previewDir, 0755, true);
         }
+        $token = (string) Str::uuid();
+        $tempPath = "{$previewDir}/wbs_{$token}.{$ext}";
+        copy($file->getRealPath(), $tempPath);
 
-        return back()->with('error', $res['message'] ?? 'Gagal memproses hasil WBS Pro.');
+        $preview = $this->engine->processWbsDeadNumbersImport($tempPath, $batchLabel, Auth::user()->name, $ext, true);
+        $preview['token'] = $token;
+        $preview['temp_path'] = $tempPath;
+        $preview['extension'] = $ext;
+        $preview['file_name'] = $file->getClientOriginalName();
+
+        session(['harpa_wbs_preview' => $preview]);
+
+        return redirect()->route('admin.harpa.wbs')
+            ->with('success', 'File WBS Pro selesai diperiksa. Cek ringkasan di bawah ini lalu tekan Simpan untuk memproses.');
     }
 
     /**
@@ -907,9 +1121,21 @@ class HarpaDataController extends Controller
         }
         $counts['total'] = count($allSegs);
 
+        $perPage = 50;
+        $page = max(1, (int) $request->query('page', 1));
+        $totalItems = count($segments);
+        $pagedItems = array_slice($segments, ($page - 1) * $perPage, $perPage);
+        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
+            $pagedItems,
+            $totalItems,
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
         return view('admin.harpa.rekap_segmen', [
             'active'       => 'harpa_rekap',
-            'segments'     => $segments,
+            'segments'     => $paginator,
             'counts'       => $counts,
             'filterSegmen' => $filterSegmen,
             'search'       => $search,
@@ -925,10 +1151,15 @@ class HarpaDataController extends Controller
         $bulan = $request->query('bulan');
         $sumber = $request->query('sumber');
         $batchDate = $request->query('batch_date', date('Y-m-d'));
+        $paydayDay = $request->filled('payday_day') ? (int) $request->query('payday_day') : null;
 
-        $data = match ($tab) {
+        // Kunci Daftar Kirim jika ada pemeriksa DIAGNOSA wajib yang gagal (Poin 11)
+        $diagnosaLocked = $this->engine->isDiagnosaLocked();
+        $diagnosaStatus = $diagnosaLocked ? $this->engine->getDiagnosaBlast() : [];
+
+        $data = $diagnosaLocked ? [] : match ($tab) {
             'jumat'       => $this->engine->getKirimJumatList(),
-            'payday'      => $this->engine->getKirimPaydayList(),
+            'payday'      => $this->engine->getKirimPaydayList($batchDate, $paydayDay),
             'perkenalan'  => $this->engine->getKirimPerkenalanList($bulan, $sumber),
             'jumat_baru'  => $this->engine->getKirimJumatBaruList(),
             'nomor_mati'  => $this->engine->getAlertNomorMatiList(),
@@ -1016,8 +1247,21 @@ class HarpaDataController extends Controller
         $stats['finished'] = $stats['read'] + $stats['delivered'] + $stats['failed'];
         $stats['percent'] = $stats['total'] > 0 ? round(($stats['finished'] / $stats['total']) * 100) : 0;
 
+        // Pagination server-side agar halaman tidak berat (sebelumnya 8,4 MB / 42 detik)
+        $perPage = 50;
+        $page = max(1, (int) $request->query('page', 1));
+        $totalData = count($data);
+        $pagedData = array_slice($data, ($page - 1) * $perPage, $perPage);
+        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
+            $pagedData,
+            $totalData,
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
         $clientData = [];
-        foreach ($data as $r) {
+        foreach ($pagedData as $r) {
             $phone = $r['no_hp'] ?? ($r['no_hp_lama'] ?? '');
             $name = $r['nama'] ?? ($r['nama_lengkap'] ?? 'Donatur');
             $donaturId = $r['donatur_id'] ?? '-';
@@ -1034,6 +1278,7 @@ class HarpaDataController extends Controller
                 'jadwal'          => (string)($r['jadwal'] ?? ''),
                 'alasan'          => (string)($r['alasan'] ?? ''),
                 'read_terakhir'   => isset($r['read_terakhir']) && $r['read_terakhir'] ? $r['read_terakhir']->format('d M Y') : 'Belum Pernah',
+                'tanggal_kirim'   => (string)($r['tanggal_kirim'] ?? ''),
                 'sumber'          => (string)($r['sumber'] ?? ''),
                 'bulan_donasi'    => (string)($r['bulan_donasi'] ?? ''),
                 'frekuensi'       => (int)($r['frekuensi'] ?? 0),
@@ -1042,20 +1287,23 @@ class HarpaDataController extends Controller
                 'sisa_hari_baru'  => (int)($r['sisa_hari_baru'] ?? 0),
                 'donasi_terakhir' => (string)($r['donasi_terakhir'] ?? ($r['tgl_donasi_terakhir'] ?? '-')),
                 'pic_crm'         => (string)($r['pic_crm'] ?? ''),
-                'catatan'         => (string)($r['catatan'] ?? ''),
+                'catatan'         => (string)($r['catatan'] ?? ($r['catatan_crm'] ?? '')),
             ];
         }
 
         return view('admin.harpa.daftar_kirim', [
-            'active'     => 'harpa_daftar_kirim',
-            'tab'        => $tab,
-            'data'       => $data,
-            'clientData' => $clientData,
-            'bulan'      => $bulan,
-            'sumber'     => $sumber,
-            'batchDate'  => $batchDate,
-            'batchLabel' => $batchLabel,
-            'stats'      => $stats,
+            'active'         => 'harpa_daftar_kirim',
+            'tab'            => $tab,
+            'data'           => $paginator,
+            'clientData'     => $clientData,
+            'bulan'          => $bulan,
+            'sumber'         => $sumber,
+            'batchDate'      => $batchDate,
+            'paydayDay'      => $paydayDay,
+            'batchLabel'     => $batchLabel,
+            'stats'          => $stats,
+            'diagnosaLocked' => $diagnosaLocked,
+            'diagnosaStatus' => $diagnosaStatus,
         ]);
     }
 
@@ -1174,7 +1422,7 @@ class HarpaDataController extends Controller
     }
 
     /**
-     * Ekspor Daftar Kirim ke CSV untuk Tim CRM.
+     * Ekspor Daftar Kirim ke Excel (.xlsx) dengan Nomor HP bertipe teks agar tidak berubah menjadi 6,28E+12 di Excel.
      */
     public function exportDaftarKirim(Request $request, string $type)
     {
@@ -1182,91 +1430,142 @@ class HarpaDataController extends Controller
             return redirect()->route('admin.harpa.daftar_kirim')->with('error', 'Akses ditolak: Hanya Super Admin, CRM, CS Web, Data Analyst, atau staf berizin yang dapat mengekspor Daftar Kirim.');
         }
 
+        if ($this->engine->isDiagnosaLocked()) {
+            return redirect()->route('admin.harpa.daftar_kirim')->with('error', 'Daftar Kirim sedang terkunci karena ada pemeriksa DIAGNOSA yang gagal. Perbaiki data blast terlebih dahulu.');
+        }
+
         $bulan = $request->query('bulan');
         $sumber = $request->query('sumber');
-        $maskPhone = (bool)$request->query('mask', false);
+        $batchDate = $request->query('batch_date', date('Y-m-d'));
+        $paydayDay = $request->filled('payday_day') ? (int) $request->query('payday_day') : null;
+        $maskPhone = (bool) $request->query('mask', false);
 
         $data = match ($type) {
             'jumat'       => $this->engine->getKirimJumatList(),
-            'payday'      => $this->engine->getKirimPaydayList(),
+            'payday'      => $this->engine->getKirimPaydayList($batchDate, $paydayDay),
             'perkenalan'  => $this->engine->getKirimPerkenalanList($bulan, $sumber),
             'jumat_baru'  => $this->engine->getKirimJumatBaruList(),
             'nomor_mati'  => $this->engine->getAlertNomorMatiList(),
             default       => [],
         };
 
-        $filename = "harpa_daftar_kirim_{$type}_" . date('Ymd_His') . ".csv";
+        // Muat catatan CRM per nomor untuk tanggal kirim ini jika tersedia
+        $notesMap = [];
+        if (\Illuminate\Support\Facades\Schema::hasTable('harpa_daftar_kirim_tracker')) {
+            $notesMap = DB::table('harpa_daftar_kirim_tracker')
+                ->where('tab', $type)
+                ->whereDate('batch_date', $batchDate)
+                ->pluck('catatan_crm', 'no_hp')
+                ->all();
+        }
 
-        return response()->streamDownload(function() use ($type, $data, $maskPhone) {
-            $handle = fopen('php://output', 'w');
-            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF)); // UTF-8 BOM
+        if (!class_exists(\Shuchkin\SimpleXLSXGen::class) && file_exists(app_path('Support/SimpleXLSXGen.php'))) {
+            require_once app_path('Support/SimpleXLSXGen.php');
+        }
 
-            if ($type === 'nomor_mati') {
-                fputcsv($handle, ['Nomor HP Lama', 'Donatur ID', 'Nama Lengkap', 'Total Donasi', 'Donasi Terakhir', 'PIC CRM', 'Catatan CRM']);
-                foreach ($data as $row) {
-                    $phone = $maskPhone ? substr($row['no_hp_lama'], 0, 5) . '****' : $row['no_hp_lama'];
-                    fputcsv($handle, [
-                        $phone,
-                        $row['donatur_id'],
-                        $row['nama_lengkap'],
-                        $row['total_donasi'],
-                        $row['donasi_terakhir'],
-                        $row['pic_crm'],
-                        $row['catatan'],
-                    ]);
-                }
-            } elseif ($type === 'perkenalan') {
-                fputcsv($handle, ['Nomor HP', 'Total Donasi', 'Frekuensi', 'Tgl Donasi Terakhir', 'Donatur ID', 'Nama Lengkap', 'Bulan Donasi', 'Sumber', 'Program Terakhir', 'Catatan CRM']);
-                foreach ($data as $row) {
-                    $phone = $maskPhone ? substr($row['no_hp'], 0, 5) . '****' : $row['no_hp'];
-                    fputcsv($handle, [
-                        $phone,
-                        $row['total_donasi'],
-                        $row['frekuensi'],
-                        $row['tgl_donasi_terakhir'],
-                        $row['donatur_id'],
-                        $row['nama_lengkap'],
-                        $row['bulan_donasi'],
-                        $row['sumber'],
-                        $row['program_terakhir'],
-                        $row['catatan_crm'],
-                    ]);
-                }
-            } elseif ($type === 'jumat_baru') {
-                fputcsv($handle, ['Nomor HP', 'Donatur ID', 'Nama Lengkap', 'Tgl Dikenalkan', 'Sisa Hari Status Baru', 'Catatan', 'Catatan CRM']);
-                foreach ($data as $row) {
-                    $phone = $maskPhone ? substr($row['no_hp'], 0, 5) . '****' : $row['no_hp'];
-                    fputcsv($handle, [
-                        $phone,
-                        $row['donatur_id'],
-                        $row['nama_lengkap'],
-                        $row['tgl_dikenalkan'],
-                        $row['sisa_hari_baru'],
-                        $row['catatan'],
-                        $row['catatan_crm'],
-                    ]);
-                }
-            } else {
-                fputcsv($handle, ['Nomor HP', 'Donatur ID', 'Nama Lengkap', 'Segmen', 'Jadwal / Status', 'Total Donasi', 'Read Terakhir', 'Alasan Waterfall', 'Catatan CRM']);
-                foreach ($data as $row) {
-                    $phone = $maskPhone ? substr($row['no_hp'], 0, 5) . '****' : $row['no_hp'];
-                    fputcsv($handle, [
-                        $phone,
-                        $row['donatur_id'],
-                        $row['nama'],
-                        $row['segmen'],
-                        $row['jadwal'],
-                        $row['total_donasi'],
-                        $row['read_terakhir'] ? $row['read_terakhir']->format('Y-m-d') : '-',
-                        $row['alasan'],
-                        '',
-                    ]);
-                }
+        $asText = fn ($val) => "\0" . (string) $val; // Paksa tipe string di SimpleXLSXGen agar bebas 6,28E+12
+        $rows = [];
+
+        if ($type === 'nomor_mati') {
+            $rows[] = ['<b>Nomor HP Lama</b>', '<b>Donatur ID</b>', '<b>Nama Lengkap</b>', '<b>Total Donasi</b>', '<b>Donasi Terakhir</b>', '<b>PIC CRM</b>', '<b>Catatan CRM</b>'];
+            foreach ($data as $row) {
+                $rawPhone = (string) ($row['no_hp_lama'] ?? '');
+                $phone = $maskPhone ? substr($rawPhone, 0, 5) . '****' : $rawPhone;
+                $rows[] = [
+                    $asText($phone),
+                    $asText($row['donatur_id'] ?? '-'),
+                    (string) ($row['nama_lengkap'] ?? ''),
+                    (float) ($row['total_donasi'] ?? 0),
+                    $asText($row['donasi_terakhir'] ?? '-'),
+                    (string) ($row['pic_crm'] ?? ''),
+                    (string) ($notesMap[$rawPhone] ?? ($row['catatan'] ?? '')),
+                ];
             }
+        } elseif ($type === 'perkenalan') {
+            $rows[] = ['<b>Nomor HP</b>', '<b>Total Donasi</b>', '<b>Frekuensi</b>', '<b>Tgl Donasi Terakhir</b>', '<b>Donatur ID</b>', '<b>Nama Lengkap</b>', '<b>Bulan Donasi</b>', '<b>Sumber</b>', '<b>Program Terakhir</b>', '<b>Catatan CRM</b>'];
+            foreach ($data as $row) {
+                $rawPhone = (string) ($row['no_hp'] ?? '');
+                $phone = $maskPhone ? substr($rawPhone, 0, 5) . '****' : $rawPhone;
+                $rows[] = [
+                    $asText($phone),
+                    (float) ($row['total_donasi'] ?? 0),
+                    (int) ($row['frekuensi'] ?? 0),
+                    $asText($row['tgl_donasi_terakhir'] ?? '-'),
+                    $asText($row['donatur_id'] ?? '-'),
+                    (string) ($row['nama_lengkap'] ?? ''),
+                    $asText($row['bulan_donasi'] ?? '-'),
+                    (string) ($row['sumber'] ?? ''),
+                    (string) ($row['program_terakhir'] ?? ''),
+                    (string) ($notesMap[$rawPhone] ?? ($row['catatan_crm'] ?? '')),
+                ];
+            }
+        } elseif ($type === 'jumat_baru') {
+            $rows[] = ['<b>Nomor HP</b>', '<b>Donatur ID</b>', '<b>Nama Lengkap</b>', '<b>Tgl Dikenalkan</b>', '<b>Sisa Jumat Masa Uji</b>', '<b>Sumber</b>', '<b>Bulan Donasi</b>', '<b>Catatan</b>', '<b>Catatan CRM</b>'];
+            foreach ($data as $row) {
+                $rawPhone = (string) ($row['no_hp'] ?? '');
+                $phone = $maskPhone ? substr($rawPhone, 0, 5) . '****' : $rawPhone;
+                $rows[] = [
+                    $asText($phone),
+                    $asText($row['donatur_id'] ?? '-'),
+                    (string) ($row['nama_lengkap'] ?? ''),
+                    $asText($row['tgl_dikenalkan'] ?? '-'),
+                    (int) ($row['sisa_hari_baru'] ?? 0),
+                    (string) ($row['sumber'] ?? ''),
+                    $asText($row['bulan_donasi'] ?? '-'),
+                    (string) ($row['catatan'] ?? ''),
+                    (string) ($notesMap[$rawPhone] ?? ($row['catatan_crm'] ?? '')),
+                ];
+            }
+        } elseif ($type === 'payday') {
+            $rows[] = ['<b>Nomor HP</b>', '<b>Tanggal Kirim (1-5)</b>', '<b>Donatur ID</b>', '<b>Nama Lengkap</b>', '<b>Sumber</b>', '<b>Bulan Donasi</b>', '<b>Segmen</b>', '<b>Jadwal</b>', '<b>Total Donasi</b>', '<b>Read Terakhir</b>', '<b>Catatan CRM</b>'];
+            foreach ($data as $row) {
+                $rawPhone = (string) ($row['no_hp'] ?? '');
+                $phone = $maskPhone ? substr($rawPhone, 0, 5) . '****' : $rawPhone;
+                $rows[] = [
+                    $asText($phone),
+                    (int) ($row['tanggal_kirim'] ?? 1),
+                    $asText($row['donatur_id'] ?? '-'),
+                    (string) ($row['nama'] ?? ''),
+                    (string) ($row['sumber'] ?? 'EVERPRO'),
+                    $asText($row['bulan_donasi'] ?? '-'),
+                    (string) ($row['segmen'] ?? ''),
+                    (string) ($row['jadwal'] ?? ''),
+                    (float) ($row['total_donasi'] ?? 0),
+                    $asText(!empty($row['read_terakhir']) ? $row['read_terakhir']->format('Y-m-d') : '-'),
+                    (string) ($notesMap[$rawPhone] ?? ''),
+                ];
+            }
+        } else {
+            $rows[] = ['<b>Nomor HP</b>', '<b>Donatur ID</b>', '<b>Nama Lengkap</b>', '<b>Segmen</b>', '<b>Jadwal / Status</b>', '<b>Total Donasi</b>', '<b>Read Terakhir</b>', '<b>Alasan Waterfall</b>', '<b>Catatan CRM</b>'];
+            foreach ($data as $row) {
+                $rawPhone = (string) ($row['no_hp'] ?? '');
+                $phone = $maskPhone ? substr($rawPhone, 0, 5) . '****' : $rawPhone;
+                $rows[] = [
+                    $asText($phone),
+                    $asText($row['donatur_id'] ?? '-'),
+                    (string) ($row['nama'] ?? ''),
+                    (string) ($row['segmen'] ?? ''),
+                    (string) ($row['jadwal'] ?? ''),
+                    (float) ($row['total_donasi'] ?? 0),
+                    $asText(!empty($row['read_terakhir']) ? $row['read_terakhir']->format('Y-m-d') : '-'),
+                    (string) ($row['alasan'] ?? ''),
+                    (string) ($notesMap[$rawPhone] ?? ''),
+                ];
+            }
+        }
 
-            fclose($handle);
-        }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+        $filename = "harpa_daftar_kirim_{$type}_" . date('Ymd_His') . ".xlsx";
+        $xlsx = \Shuchkin\SimpleXLSXGen::fromArray($rows, strtoupper($type));
+        $binary = (string) $xlsx;
+
+        if (ob_get_length()) {
+            ob_end_clean();
+        }
+
+        return response($binary, 200, [
+            'Content-Type'        => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Cache-Control'       => 'max-age=0',
         ]);
     }
 
@@ -1299,14 +1598,15 @@ class HarpaDataController extends Controller
                 'kode_unik',
                 'status',
                 'via_bayar',
+                'tools',
             ]);
 
             $sampleRows = [
-                ['INV-202611-001', '2026-11-01 08:30:15', 'Sedekah Subuh Palestina', 'Ahmad Fadhilah', '081234567890', '100000', '125', 'success', 'BCA'],
-                ['INV-202611-002', '2026-11-01 10:15:40', 'Bantuan Air Bersih Gaza', 'Siti Rahmawati', '6285712345678', '250000', '340', 'success', 'Mandiri'],
-                ['INV-202611-003', '2026-11-02 14:05:12', 'Paket Pangan Darurat Jabalia', 'Budi Santoso', '081987654321', '500000', '0', 'success', 'QRIS'],
-                ['INV-202611-004', '2026-11-02 19:45:00', 'Hangatkan Gaza Musim Dingin', 'Hj. Nurhayati', '6281399887766', '1000000', '500', 'success', 'BSI'],
-                ['INV-202611-005', '2026-11-03 07:20:10', 'Ambulans Darurat Khan Younis', 'Fikri Haikal', '082155443322', '50000', '12', 'waiting', 'BRI'],
+                ['INV-202611-001', '2026-11-01 08:30:15', 'Sedekah Subuh Palestina', 'Ahmad Fadhilah', '081234567890', '100000', '125', 'success', 'BCA', 'Everpro'],
+                ['INV-202611-002', '2026-11-01 10:15:40', 'Bantuan Air Bersih Gaza', 'Siti Rahmawati', '6285712345678', '250000', '340', 'success', 'Mandiri', 'Organik'],
+                ['INV-202611-003', '2026-11-02 14:05:12', 'Paket Pangan Darurat Jabalia', 'Budi Santoso', '081987654321', '500000', '0', 'success', 'QRIS', 'Everpro'],
+                ['INV-202611-004', '2026-11-02 19:45:00', 'Hangatkan Gaza Musim Dingin', 'Hj. Nurhayati', '6281399887766', '1000000', '500', 'success', 'BSI', 'Organik'],
+                ['INV-202611-005', '2026-11-03 07:20:10', 'Ambulans Darurat Khan Younis', 'Fikri Haikal', '082155443322', '50000', '12', 'waiting', 'BRI', 'Everpro'],
             ];
 
             foreach ($sampleRows as $row) {
@@ -1390,11 +1690,24 @@ class HarpaDataController extends Controller
             $this->engine->syncFromWebDonations();
         }
 
-        $hitungDonatur = ($tab === 'hitung_donatur') ? $this->engine->getLaporanHitungDonatur() : [];
+        $perPage = 50;
+        $page = max(1, (int) $request->query('page', 1));
+
+        $hitungDonaturAll = ($tab === 'hitung_donatur') ? $this->engine->getLaporanHitungDonatur() : [];
+        $hitungDonatur = ($tab === 'hitung_donatur')
+            ? new \Illuminate\Pagination\LengthAwarePaginator(
+                array_slice($hitungDonaturAll, ($page - 1) * $perPage, $perPage),
+                count($hitungDonaturAll),
+                $perPage,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            )
+            : [];
+
         $kohort = ($tab === 'kohort') ? $this->engine->getLaporanKohort() : [];
         $donaturTakBaca = ($tab === 'donatur_tak_baca') ? $this->engine->getLaporanDonaturTakBaca(
             $request->query('start_date'),
-            $request->query('end_date')
+            $request->query('end_date') ?: (\App\Models\Harpa\HarpaSetting::get('donatur_tak_baca_end_date', '') ?: null)
         ) : [];
 
         $mintaNomorBaru = ($tab === 'minta_nomor_baru') ? $this->engine->getLaporanMintaNomorBaru(
@@ -1406,6 +1719,16 @@ class HarpaDataController extends Controller
             $request->filled('year') ? (int)$request->query('year') : null,
             $request->query('search')
         ) : [];
+        if ($tab === 'tracking_bulanan' && isset($trackingBulanan['items'])) {
+            $tbAll = $trackingBulanan['items'];
+            $trackingBulanan['items'] = new \Illuminate\Pagination\LengthAwarePaginator(
+                array_slice($tbAll, ($page - 1) * $perPage, $perPage),
+                count($tbAll),
+                $perPage,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
+        }
 
         $trackingJumat = ($tab === 'tracking_jumat') ? $this->engine->getLaporanTrackingJumat(
             $request->filled('year') ? (int)$request->query('year') : null,

@@ -11,7 +11,18 @@ class Program extends Model
 
     protected $table = 'programs';
 
-    protected $fillable = ['name', 'program_group_id', 'description', 'status'];
+    protected $fillable = [
+        'code',
+        'name',
+        'program_group_id',
+        'wilayah',
+        'jenis_bantuan',
+        'jenis_dana',
+        'penerima',
+        'momen',
+        'description',
+        'status',
+    ];
 
     public function programGroup()
     {

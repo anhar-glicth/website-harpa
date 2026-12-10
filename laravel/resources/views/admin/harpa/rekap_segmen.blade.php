@@ -190,6 +190,11 @@
                         </tbody>
                     </table>
                 </div>
+                @if(method_exists($segments, 'links'))
+                    <div class="pt-4 border-t border-slate-200">
+                        {{ $segments->links() }}
+                    </div>
+                @endif
             @endif
             </div>
         </div>

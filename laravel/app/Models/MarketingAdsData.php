@@ -7,6 +7,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MarketingAdsData extends Model
 {
+    public const STAGES = [
+        'riset'       => '1. Riset & Brief',
+        'produksi'    => '2. Produksi Konten',
+        'review'      => '3. Review & Approval',
+        'siap_tayang' => '4. Siap Tayang',
+        'tayang'      => '5. Tayang / Running',
+        'evaluasi'    => '6. Evaluasi / Selesai',
+    ];
+
     protected $table = 'marketing_ads_data';
 
     protected $fillable = [
@@ -36,10 +45,16 @@ class MarketingAdsData extends Model
         'donation_amount',
         'roas',
         'status',
+        'campaign_stage',
         'decision',
         'notes',
         'created_by',
     ];
+
+    public function getStageLabelAttribute(): string
+    {
+        return self::STAGES[$this->campaign_stage ?? 'tayang'] ?? '5. Tayang / Running';
+    }
 
     protected $casts = [
         'date'                => 'date',

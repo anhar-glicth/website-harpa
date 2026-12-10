@@ -1,7 +1,9 @@
 @extends('layouts.app')
 
 @section('content')
-{{-- ApexCharts CDN for interactive charts & native ☰ menu export (SVG, PNG, CSV) --}}
+{{-- ApexCharts & Leaflet CDN for interactive charts & distribution map --}}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
 
 <section class="max-w-7xl mx-auto px-6 py-20">
@@ -186,6 +188,37 @@
                     </div>
 
                 </div>
+            </div>
+
+            {{-- Peta Interaktif Sebaran Penyaluran --}}
+            <div class="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                        <h2 class="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                            <i class="fa-solid fa-map-location-dot text-[#063f5c]" aria-hidden="true"></i>
+                            Peta Interaktif Sebaran Penyaluran
+                        </h2>
+                        <p class="text-xs text-slate-600 font-semibold mt-0.5">
+                            Klik pin lokasi untuk melihat rincian program, jumlah penerima manfaat, dan nominal penyaluran.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200">
+                            <i class="fa-solid fa-location-dot text-[#063f5c]" aria-hidden="true"></i>
+                            {{ count($mapPoints ?? []) }} Titik Lokasi Terpetakan
+                        </span>
+                    </div>
+                </div>
+
+                @if(empty($mapPoints))
+                    <div class="py-12 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-2">
+                        <i class="fa-solid fa-map-pin text-3xl text-slate-400 block" aria-hidden="true"></i>
+                        <p class="text-xs font-bold text-slate-700">Belum ada titik lokasi penyaluran yang dapat dipetakan pada rentang tanggal ini.</p>
+                        <p class="text-xs text-slate-600">Isi Kota/Provinsi atau koordinat Latitude &amp; Longitude pada menu Input &amp; List Penyaluran.</p>
+                    </div>
+                @else
+                    <div id="distributionMap" class="w-full h-[380px] rounded-2xl border border-slate-200 relative z-0" aria-label="Peta interaktif lokasi penyaluran bantuan"></div>
+                @endif
             </div>
 
             {{-- Charts Container --}}
@@ -652,6 +685,60 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     };
     new ApexCharts(document.querySelector("#chartProgramNamePie"), programNamePieOptions).render();
+
+    // 9. Peta Interaktif Penyaluran (Leaflet)
+    const mapPoints = @json($mapPoints ?? []);
+    const mapEl = document.getElementById('distributionMap');
+    if (mapEl && typeof L !== 'undefined' && mapPoints.length > 0) {
+        const distMap = L.map('distributionMap', { scrollWheelZoom: false }).setView([-2.5489, 118.0149], 5);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 18,
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(distMap);
+
+        const bounds = [];
+        const fmtRp = (v) => 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(v || 0));
+        const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+        mapPoints.forEach((pt) => {
+            const lat = Number(pt.lat);
+            const lng = Number(pt.lng);
+            if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+            bounds.push([lat, lng]);
+
+            const marker = L.circleMarker([lat, lng], {
+                radius: Math.min(18, Math.max(8, 6 + Math.sqrt(pt.count || 1) * 3)),
+                fillColor: pt.exact ? '#063f5c' : '#f7ad1a',
+                color: '#ffffff',
+                weight: 2,
+                opacity: 1,
+                fillOpacity: 0.9
+            }).addTo(distMap);
+
+            const progs = (pt.programs || []).map((p) => `<li>${escHtml(p)}</li>`).join('');
+            const badge = pt.exact
+                ? '<span style="color:#065f46;font-weight:700;">Koordinat GPS Akurat</span>'
+                : '<span style="color:#92400e;font-weight:700;">Titik Wilayah (Kota/Provinsi)</span>';
+
+            marker.bindPopup(`
+                <div style="font-family:inherit;min-width:210px;font-size:12px;line-height:1.45;color:#0f172a;">
+                    <div style="font-weight:800;font-size:13px;color:#063f5c;margin-bottom:4px;">${escHtml(pt.location)}</div>
+                    <div style="font-size:11px;margin-bottom:6px;">${badge}</div>
+                    <div><strong>Total Penyaluran:</strong> ${pt.count} kegiatan</div>
+                    <div><strong>Total Dana:</strong> ${fmtRp(pt.total_amount)}</div>
+                    <div><strong>Penerima Manfaat:</strong> ${new Intl.NumberFormat('id-ID').format(pt.total_pm || 0)} jiwa</div>
+                    <div><strong>Terbaru:</strong> ${escHtml(pt.latest_date)}</div>
+                    ${progs ? `<div style="margin-top:6px;"><strong>Program:</strong><ul style="margin:2px 0 0 16px;padding:0;">${progs}</ul></div>` : ''}
+                </div>
+            `);
+        });
+
+        if (bounds.length === 1) {
+            distMap.setView(bounds[0], 11);
+        } else if (bounds.length > 1) {
+            distMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+        }
+    }
 
 });
 </script>

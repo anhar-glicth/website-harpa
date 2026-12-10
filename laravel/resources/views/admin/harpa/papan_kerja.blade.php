@@ -364,6 +364,120 @@
             </div>
         @endif
 
+        <!-- DAFTAR CAMPAIGN BELUM DIPETAKAN (JUMLAH BARIS, NOMINAL, PETAKAN / BUAT BARU) -->
+        @if(isset($unmappedAliases) && $unmappedAliases->isNotEmpty())
+            <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                    <div>
+                        <h2 class="text-sm font-montserrat font-black uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                            <i class="fa-solid fa-diagram-project text-[#063f5c]" aria-hidden="true"></i>
+                            Campaign Belum Dipetakan ({{ $unmappedAliases->count() }} Judul)
+                        </h2>
+                        <p class="text-xs text-slate-600 mt-0.5">Petakan ke campaign yang sudah ada atau buat campaign baru; teks asli otomatis tersimpan sebagai alias dan diterapkan tanpa unggah ulang.</p>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-black uppercase">
+                            <tr>
+                                <th class="py-3 px-3">Judul dari File Impor</th>
+                                <th class="py-3 px-3">Jumlah Baris</th>
+                                <th class="py-3 px-3">Total Nominal</th>
+                                <th class="py-3 px-3">Petakan ke Campaign Ada</th>
+                                <th class="py-3 px-3">Buat Campaign Baru</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($unmappedAliases as $ua)
+                                <tr class="hover:bg-slate-50 align-top">
+                                    <td class="py-3 px-3 font-bold text-slate-900 max-w-xs break-words">{{ $ua->campaign_title_raw }}</td>
+                                    <td class="py-3 px-3 font-mono font-bold text-[#063f5c]">{{ number_format($ua->jml_baris) }}</td>
+                                    <td class="py-3 px-3 font-bold text-emerald-700 whitespace-nowrap">Rp {{ number_format((float)$ua->total_nominal, 0, ',', '.') }}</td>
+                                    <td class="py-3 px-3">
+                                        <form action="{{ route('admin.harpa.papan_kerja.approve') }}" method="POST" class="flex items-center gap-1.5">
+                                            @csrf
+                                            <input type="hidden" name="action" value="map_alias">
+                                            <input type="hidden" name="teks_asli" value="{{ $ua->campaign_title_raw }}">
+                                            <select name="campaign_id" aria-label="Pilih campaign untuk {{ $ua->campaign_title_raw }}" required class="min-h-[40px] border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white max-w-[200px] cursor-pointer">
+                                                <option value="">-- Pilih Campaign --</option>
+                                                @foreach($campaigns as $camp)
+                                                    <option value="{{ $camp->id }}">{{ $camp->title }}{{ !empty($camp->is_internal) ? ' [Internal]' : '' }}</option>
+                                                @endforeach
+                                            </select>
+                                            <button type="submit" class="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#063f5c] hover:bg-[#04324a] text-white font-bold text-xs cursor-pointer">Petakan</button>
+                                        </form>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <form action="{{ route('admin.harpa.papan_kerja.approve') }}" method="POST" class="flex flex-wrap items-center gap-1.5">
+                                            @csrf
+                                            <input type="hidden" name="action" value="create_and_map_campaign">
+                                            <input type="hidden" name="teks_asli" value="{{ $ua->campaign_title_raw }}">
+                                            <input type="text" name="campaign_title" aria-label="Nama campaign baru" value="{{ $ua->campaign_title_raw }}" required class="min-h-[40px] border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white w-44">
+                                            <select name="program_group_id" aria-label="Pilih rumpun program" class="min-h-[40px] border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white cursor-pointer">
+                                                <option value="">Rumpun Program</option>
+                                                @foreach($programGroups ?? [] as $pg)
+                                                    <option value="{{ $pg->id }}">{{ $pg->name }}</option>
+                                                @endforeach
+                                            </select>
+                                            <input type="hidden" name="is_internal" value="1">
+                                            <button type="submit" class="min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer">Buat &amp; Petakan</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+
+        <!-- TABEL KONTROL UNGGAH PER BULAN & SUMBER (Poin 8) -->
+        @if(!empty($uploadControlMonths))
+            <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-4">
+                <div class="pb-3 border-b border-slate-200">
+                    <h2 class="text-sm font-montserrat font-black uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-table-cells text-[#063f5c]" aria-hidden="true"></i>
+                        Kontrol Unggah per Bulan &amp; Sumber (FH, IM, WA, Everpro, WBS Pro)
+                    </h2>
+                    <p class="text-xs text-slate-600 mt-0.5">Memastikan tidak ada bulan yang terlewat dari ekspor masing-masing platform.</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-black uppercase">
+                            <tr>
+                                <th class="py-2.5 px-3">Periode</th>
+                                <th class="py-2.5 px-3">FH</th>
+                                <th class="py-2.5 px-3">IM</th>
+                                <th class="py-2.5 px-3">WA</th>
+                                <th class="py-2.5 px-3">Everpro</th>
+                                <th class="py-2.5 px-3">WBS Pro</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($uploadControlMonths as $ym => $srcMap)
+                                <tr>
+                                    <td class="py-2.5 px-3 font-mono font-bold text-slate-900">{{ $ym }}</td>
+                                    @foreach(['FH', 'IM', 'WA', 'EVERPRO', 'WBS'] as $sKey)
+                                        @php $cell = $srcMap[$sKey] ?? null; @endphp
+                                        <td class="py-2.5 px-3">
+                                            @if($cell)
+                                                <span class="font-bold text-emerald-700 block">Sudah ({{ number_format($cell['rows']) }} baris)</span>
+                                                @if($cell['total'] > 0)
+                                                    <span class="text-[11px] text-slate-600">Rp {{ number_format($cell['total'], 0, ',', '.') }}</span>
+                                                @endif
+                                            @else
+                                                <span class="text-slate-500 font-medium">Belum</span>
+                                            @endif
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+
         <!-- DAFTAR TRANSAKSI TANPA-NOMOR (BISA DIPERBAIKI) -->
         <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-4">
             <div class="flex items-center justify-between pb-3 border-b border-slate-200">
@@ -386,6 +500,7 @@
                             <tr>
                                 <th class="py-3 px-4">Donasi ID</th>
                                 <th class="py-3 px-4">Tanggal</th>
+                                <th class="py-3 px-4">Status</th>
                                 <th class="py-3 px-4">Nominal</th>
                                 <th class="py-3 px-4">Campaign</th>
                                 <th class="py-3 px-4">Nomor Input Asli</th>
@@ -397,7 +512,12 @@
                                 <tr class="hover:bg-slate-50">
                                     <td class="py-3 px-4 font-mono font-bold text-primary-700">{{ $tx->donasi_id }}</td>
                                     <td class="py-3 px-4 text-slate-600">{{ $tx->tanggal->format('d M Y') }}</td>
-                                    <td class="py-3 px-4 font-bold text-slate-800">Rp {{ number_format($tx->total, 0, ',', '.') }}</td>
+                                    <td class="py-3 px-4">
+                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase {{ $tx->status_bayar === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }}">
+                                            {{ $tx->status_bayar ?: 'success' }}
+                                        </span>
+                                    </td>
+                                    <td class="py-3 px-4 font-bold text-slate-800">Rp {{ number_format($tx->nominal, 0, ',', '.') }}</td>
                                     <td class="py-3 px-4 text-slate-700 truncate max-w-xs">{{ $tx->campaign_title_raw ?: '-' }}</td>
                                     <td class="py-3 px-4 font-mono text-rose-700 font-semibold">{{ $tx->no_hp_input ?: '(kosong)' }}</td>
                                     <td class="py-3 px-4 text-right">

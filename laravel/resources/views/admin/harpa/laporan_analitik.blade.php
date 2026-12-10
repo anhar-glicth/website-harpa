@@ -174,6 +174,11 @@
                                     </tbody>
                                 </table>
                             </div>
+                            @if(method_exists($hitungDonatur, 'links'))
+                                <div class="pt-4 border-t border-slate-200">
+                                    {{ $hitungDonatur->links() }}
+                                </div>
+                            @endif
                         @endif
                     </div>
 
@@ -512,7 +517,7 @@
                             </div>
                         </div>
 
-                        @if(empty($trackingBulanan['items']))
+                        @if(empty($trackingBulanan['items']) || (method_exists($trackingBulanan['items'], 'isEmpty') && $trackingBulanan['items']->isEmpty()))
                             <div class="text-center py-12 text-slate-600">
                                 <i class="fa-regular fa-calendar-xmark text-3xl mb-2 text-slate-400" aria-hidden="true"></i>
                                 <p class="text-xs font-bold text-slate-700">Tidak ada transaksi donasi yang tercatat pada tahun {{ $trackingBulanan['year'] }}.</p>
@@ -585,6 +590,11 @@
                                     </tfoot>
                                 </table>
                             </div>
+                            @if(isset($trackingBulanan['items']) && method_exists($trackingBulanan['items'], 'links'))
+                                <div class="pt-4 border-t border-slate-200">
+                                    {{ $trackingBulanan['items']->links() }}
+                                </div>
+                            @endif
                         @endif
                     </div>
 

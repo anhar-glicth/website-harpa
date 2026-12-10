@@ -3,9 +3,10 @@
     'lngId' => 'lng',
     'statusId' => 'gps-status',
     'locationId' => null,
-    'defaultOfficeLat' => -6.175392,
-    'defaultOfficeLng' => 106.827153,
-    'defaultOfficeName' => 'Kantor Pusat'
+    'allowManual' => false,
+    'defaultOfficeLat' => -8.583333,
+    'defaultOfficeLng' => 116.116667,
+    'defaultOfficeName' => 'Kantor Yayasan Harpa'
 ])
 
 <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2 text-left">
@@ -19,13 +20,20 @@
                     class="min-h-[36px] px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-[11px] font-black uppercase tracking-wider border border-slate-300 shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer">
                 <i class="fa-solid fa-arrows-rotate text-[10px]" aria-hidden="true"></i> Deteksi Ulang
             </button>
+            @if($allowManual)
             <button type="button" onclick="window.setOfficeLocation_{{ str_replace('-', '_', $statusId) }}()" 
                     class="min-h-[36px] px-3 py-1.5 bg-primary-50 hover:bg-primary-100 text-primary-700 rounded-lg text-[11px] font-black uppercase tracking-wider border border-primary-200 shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer">
                 <i class="fa-solid fa-building text-[10px]" aria-hidden="true"></i> Lokasi Kantor
             </button>
+            @else
+            <span class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                <i class="fa-solid fa-lock text-[10px] text-[#063f5c]" aria-hidden="true"></i> GPS Terkunci
+            </span>
+            @endif
         </div>
     </div>
 
+    @if($allowManual)
     <!-- Manual coordinate toggle -->
     <details class="text-xs text-slate-600 group">
         <summary class="cursor-pointer hover:text-slate-900 transition-colors uppercase font-bold tracking-wider select-none flex items-center gap-1.5 py-1">
@@ -34,18 +42,19 @@
         <div class="mt-2 grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
             <div>
                 <label for="manual_lat_{{ str_replace('-', '_', $statusId) }}" class="block text-[11px] font-bold text-slate-600 uppercase tracking-widest mb-1">Latitude</label>
-                <input type="text" id="manual_lat_{{ str_replace('-', '_', $statusId) }}" placeholder="-6.175392"
+                <input type="text" id="manual_lat_{{ str_replace('-', '_', $statusId) }}" placeholder="-8.583333"
                        onchange="window.syncManualCoords_{{ str_replace('-', '_', $statusId) }}()"
                        class="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-700 outline-none focus:border-primary-600">
             </div>
             <div>
                 <label for="manual_lng_{{ str_replace('-', '_', $statusId) }}" class="block text-[11px] font-bold text-slate-600 uppercase tracking-widest mb-1">Longitude</label>
-                <input type="text" id="manual_lng_{{ str_replace('-', '_', $statusId) }}" placeholder="106.827153"
+                <input type="text" id="manual_lng_{{ str_replace('-', '_', $statusId) }}" placeholder="116.116667"
                        onchange="window.syncManualCoords_{{ str_replace('-', '_', $statusId) }}()"
                        class="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-700 outline-none focus:border-primary-600">
             </div>
         </div>
     </details>
+    @endif
 </div>
 
 <script>
@@ -58,9 +67,21 @@
     const manualLat = document.getElementById("manual_lat_" + fnSuffix);
     const manualLng = document.getElementById("manual_lng_" + fnSuffix);
 
+    const allowManual = {{ $allowManual ? 'true' : 'false' }};
     const defaultLat = {{ $defaultOfficeLat }};
     const defaultLng = {{ $defaultOfficeLng }};
     const defaultName = "{{ $defaultOfficeName }}";
+
+    function showGpsRequiredError() {
+        if (latInput) latInput.value = '';
+        if (lngInput) lngInput.value = '';
+        if (statusEl) {
+            statusEl.innerHTML = `<span class="text-rose-700 flex items-center gap-1.5">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span>GPS perangkat tidak terdeteksi. Aktifkan izin lokasi di browser lalu klik Deteksi Ulang.</span>
+            </span>`;
+        }
+    }
 
     /**
      * Reverse Geocoding via Nominatim (OpenStreetMap), gratis tanpa API key.
@@ -149,6 +170,7 @@
     }
 
     window["syncManualCoords_" + fnSuffix] = function() {
+        if (!allowManual || !manualLat || !manualLng) return;
         const lat = parseFloat(manualLat.value);
         const lng = parseFloat(manualLng.value);
         if (!isNaN(lat) && !isNaN(lng)) {
@@ -157,6 +179,7 @@
     };
 
     window["setOfficeLocation_" + fnSuffix] = function() {
+        if (!allowManual) return;
         updateFields(defaultLat, defaultLng, defaultName, 'text-primary-700', true);
         if (locationInput && !locationInput.value) {
             locationInput.value = defaultName;
@@ -234,8 +257,11 @@
                             // High & Low failed, fallback to IP Geolocation
                             const ipSuccess = await tryIpGeolocation();
                             if (!ipSuccess) {
-                                // Fallback to office location so attendance coordinates are never empty
-                                window["setOfficeLocation_" + fnSuffix]();
+                                if (allowManual) {
+                                    window["setOfficeLocation_" + fnSuffix]();
+                                } else {
+                                    showGpsRequiredError();
+                                }
                             }
                         },
                         { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
@@ -247,7 +273,11 @@
             // Geolocation unsupported, fallback to IP
             tryIpGeolocation().then(success => {
                 if (!success) {
-                    window["setOfficeLocation_" + fnSuffix]();
+                    if (allowManual) {
+                        window["setOfficeLocation_" + fnSuffix]();
+                    } else {
+                        showGpsRequiredError();
+                    }
                 }
             });
         }

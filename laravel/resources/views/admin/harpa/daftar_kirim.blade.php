@@ -28,13 +28,13 @@
                             <i class="fa-solid fa-file-excel text-[#f7ad1a]" aria-hidden="true"></i>
                             Export DB_BLAST (.XLSX)
                         </a>
-                        <a href="{{ route('admin.harpa.daftar_kirim.export', ['type' => $tab, 'bulan' => $bulan, 'sumber' => $sumber]) }}" class="inline-flex items-center min-h-[44px] gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold text-xs uppercase tracking-wider shadow-xs transition-colors">
-                            <i class="fa-solid fa-file-csv text-emerald-700" aria-hidden="true"></i>
-                            Unduh CSV Tab Ini
+                        <a href="{{ route('admin.harpa.daftar_kirim.export', ['type' => $tab, 'bulan' => $bulan, 'sumber' => $sumber, 'batch_date' => $batchDate, 'payday_day' => $paydayDay ?? null]) }}" class="inline-flex items-center min-h-[44px] gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold text-xs uppercase tracking-wider shadow-xs transition-colors cursor-pointer">
+                            <i class="fa-solid fa-file-excel text-emerald-700" aria-hidden="true"></i>
+                            Unduh XLSX Tab Ini
                         </a>
-                        <a href="{{ route('admin.harpa.daftar_kirim.export', ['type' => $tab, 'bulan' => $bulan, 'sumber' => $sumber, 'mask' => 1]) }}" class="inline-flex items-center min-h-[44px] gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs uppercase tracking-wider transition-colors" title="Ekspor Aman Tanpa Nomor Lengkap untuk Laporan Pihak Ketiga">
+                        <a href="{{ route('admin.harpa.daftar_kirim.export', ['type' => $tab, 'bulan' => $bulan, 'sumber' => $sumber, 'batch_date' => $batchDate, 'payday_day' => $paydayDay ?? null, 'mask' => 1]) }}" class="inline-flex items-center min-h-[44px] gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer" title="Ekspor Aman Tanpa Nomor Lengkap untuk Laporan Pihak Ketiga">
                             <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
-                            Ekspor Aman
+                            Ekspor Aman (.XLSX)
                         </a>
                     </div>
                 </div>
@@ -58,7 +58,7 @@
 
                     <a href="{{ route('admin.harpa.daftar_kirim', ['tab' => 'jumat_baru', 'batch_date' => $batchDate]) }}" class="inline-flex items-center min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap {{ $tab === 'jumat_baru' ? 'bg-[#063f5c] text-white shadow-sm' : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200' }}">
                         <i class="fa-solid fa-user-tag mr-1.5 {{ $tab === 'jumat_baru' ? 'text-[#f7ad1a]' : 'text-slate-600' }}" aria-hidden="true"></i>
-                        4. Kirim Jumat Baru (28 Hari)
+                        4. Masa Uji (4 Jumat)
                     </a>
 
                     <a href="{{ route('admin.harpa.daftar_kirim', ['tab' => 'nomor_mati', 'batch_date' => $batchDate]) }}" class="inline-flex items-center min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap {{ $tab === 'nomor_mati' ? 'bg-rose-700 text-white shadow-sm' : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200' }}">
@@ -66,6 +66,16 @@
                         5. Alert Nomor Mati
                     </a>
                 </div>
+
+                @if(!empty($diagnosaLocked))
+                    <div role="alert" class="bg-rose-50 border border-rose-200 rounded-2xl p-5 text-xs text-rose-900 space-y-2 shadow-xs">
+                        <div class="flex items-center gap-2 font-black uppercase tracking-wider text-rose-800">
+                            <i class="fa-solid fa-lock text-base" aria-hidden="true"></i>
+                            <span>Daftar Kirim Terkunci: Ada Pemeriksa DIAGNOSA yang Gagal</span>
+                        </div>
+                        <p class="text-slate-700 leading-relaxed">Perbaiki data riwayat blast di menu <a href="{{ route('admin.harpa.blast_history') }}" class="font-bold text-[#063f5c] underline">Riwayat Blast &amp; Diagnosa</a> terlebih dahulu hingga seluruh pemeriksa wajib lolos sebelum menggunakan Daftar Kirim.</p>
+                    </div>
+                @endif
 
                 <!-- LIVE PROGRESS & BATCH TRACKER CARD -->
                 <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-6">
@@ -80,13 +90,13 @@
                             </div>
                             <h2 class="text-lg font-montserrat font-black text-slate-900 mt-1">
                                 @if($tab === 'jumat')
-                                    Kirim Jumat: Segmen Aktif Donatur (Nomor Hidup)
+                                    Kirim Jumat: Aktif Donatur WA + Masa Uji (4 Jumat) + Pantau
                                 @elseif($tab === 'payday')
-                                    Kirim Payday: Segmen Aktif Pembaca &amp; Pantau (Tanggal 1-5)
+                                    Kirim Payday: Pembaca &amp; Donatur Payday (Tanggal 1-5)
                                 @elseif($tab === 'perkenalan')
                                     Kirim Perkenalan: Donatur Web Baru Belum Dibroadcast
                                 @elseif($tab === 'jumat_baru')
-                                    Kirim Jumat Baru: Nomor Dikenalkan dalam 28 Hari Terakhir
+                                    Kelompok Masa Uji: Donatur Dikenalkan (Maks. 4 Jumat)
                                 @else
                                     Alert Nomor Donatur Mati: Tindak Lanjut Pembaruan Nomor
                                 @endif
@@ -108,6 +118,20 @@
                                     <button type="submit" class="min-h-[44px] px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-slate-800 transition">
                                         Filter
                                     </button>
+                                </form>
+                            @endif
+
+                            @if($tab === 'payday')
+                                <form method="GET" action="{{ route('admin.harpa.daftar_kirim') }}" class="flex items-center gap-2">
+                                    <input type="hidden" name="tab" value="payday">
+                                    <input type="hidden" name="batch_date" value="{{ $batchDate }}">
+                                    <label for="payday_day_select" class="text-xs font-bold text-slate-700 whitespace-nowrap">Kelompok Tgl:</label>
+                                    <select id="payday_day_select" name="payday_day" onchange="this.form.submit()" class="min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 cursor-pointer">
+                                        <option value="">Sesuai Tgl Batch ({{ \Carbon\Carbon::parse($batchDate)->day }})</option>
+                                        @for($d = 1; $d <= 5; $d++)
+                                            <option value="{{ $d }}" {{ (int)($paydayDay ?? 0) === $d ? 'selected' : '' }}>Tanggal {{ $d }}</option>
+                                        @endfor
+                                    </select>
                                 </form>
                             @endif
 
@@ -428,7 +452,7 @@
                                             <td class="py-3 px-4 text-slate-700" x-text="row.tgl_dikenalkan"></td>
                                             <td class="py-3 px-4">
                                                 <span class="text-xs font-bold text-amber-800">
-                                                    <span x-text="row.sisa_hari_baru"></span> Hari Lagi
+                                                    <span x-text="row.sisa_hari_baru"></span> Jumat Lagi
                                                 </span>
                                             </td>
                                             <td class="py-3 px-4 text-slate-600 text-xs" x-text="row.catatan"></td>
@@ -453,6 +477,11 @@
                             </tbody>
                         </table>
                     </div>
+                    @if(method_exists($data, 'links'))
+                        <div class="pt-4 border-t border-slate-200">
+                            {{ $data->links() }}
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>

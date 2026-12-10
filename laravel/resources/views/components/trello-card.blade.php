@@ -5,6 +5,7 @@
     $isOverdue = !$isCompleted && $todo->deadline && $todo->deadline->isPast();
     $isDueSoon = !$isCompleted && $todo->deadline && $todo->deadline->isToday();
     $canManageCard = auth()->user()?->isAdmin() || (int) $todo->user_id === (int) auth()->id();
+    $approvalStatus = $todo->approval_status ?? 'pending';
 @endphp
 
 <div data-id="{{ $todo->id }}" 
@@ -19,7 +20,7 @@
     
     <!-- Card Top Header: Status & Proof Indicators -->
     <div class="flex items-center justify-between gap-2">
-        <div>
+        <div class="flex flex-wrap items-center gap-1.5">
             @if($isCompleted)
                 <span class="text-xs font-bold text-emerald-700">Selesai</span>
             @elseif($isOverdue)
@@ -30,6 +31,20 @@
                 <span class="text-xs font-medium text-slate-600">{{ $todo->deadline->format('d M Y') }}</span>
             @else
                 <span class="text-xs font-medium text-slate-500">Tugas</span>
+            @endif
+
+            @if($approvalStatus === 'approved')
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                    <i class="fa-solid fa-circle-check text-[9px]" aria-hidden="true"></i> Disetujui
+                </span>
+            @elseif($approvalStatus === 'rejected')
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold">
+                    <i class="fa-solid fa-rotate-left text-[9px]" aria-hidden="true"></i> Revisi
+                </span>
+            @else
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                    Menunggu Approval
+                </span>
             @endif
         </div>
 

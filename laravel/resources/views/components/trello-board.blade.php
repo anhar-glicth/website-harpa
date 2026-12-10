@@ -334,6 +334,7 @@
                             <th scope="col" class="py-3 px-4">Pegawai (Untuk)</th>
                             <th scope="col" class="py-3 px-4">Pemberi Tugas</th>
                             <th scope="col" class="py-3 px-4">Status</th>
+                            <th scope="col" class="py-3 px-4">Persetujuan</th>
                             <th scope="col" class="py-3 px-4">Deadline</th>
                             <th scope="col" class="py-3 px-4 text-center">Aksi</th>
                         </tr>
@@ -362,6 +363,16 @@
                                     <span class="text-xs font-semibold text-slate-600">To Do</span>
                                 @endif
                             </td>
+                            <td class="py-3 px-4 whitespace-nowrap">
+                                @php $apv = $t->approval_status ?? 'pending'; @endphp
+                                @if($apv === 'approved')
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">Disetujui</span>
+                                @elseif($apv === 'rejected')
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-bold">Perlu Revisi</span>
+                                @else
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">Menunggu</span>
+                                @endif
+                            </td>
                             <td class="py-3 px-4 text-xs font-mono">
                                 {{ $t->deadline ? $t->deadline->format('d M Y H:i') : '-' }}
                             </td>
@@ -374,7 +385,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6" class="text-center py-8 text-slate-600 font-bold">Belum ada tugas aktif yang tercatat.</td>
+                            <td colspan="7" class="text-center py-8 text-slate-600 font-bold">Belum ada tugas aktif yang tercatat.</td>
                         </tr>
                         @endforelse
                     </tbody>
@@ -582,9 +593,39 @@
                 </div>
                 <template x-if="!canManageDetail">
                     <p class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                        Hanya pemilik tugas ini atau Super Admin yang dapat memindahkan status, mengarsipkan, atau menghapus kartu ini.
+                        Hanya pemilik tugas ini atau Super Admin yang dapat memindahkan status atau mengarsipkan kartu ini. Penghapusan dan persetujuan hanya dapat dilakukan oleh Super Admin.
                     </p>
                 </template>
+            </div>
+
+            <!-- Persetujuan Super Admin -->
+            <div class="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-black uppercase tracking-wider text-slate-700">Status Persetujuan Admin</span>
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border"
+                          :class="(detailModal.data.approval_status === 'approved')
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : ((detailModal.data.approval_status === 'rejected')
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200')"
+                          x-text="detailModal.data.approval_status === 'approved' ? 'Disetujui Admin' : (detailModal.data.approval_status === 'rejected' ? 'Perlu Revisi' : 'Menunggu Persetujuan')">
+                    </span>
+                </div>
+                <template x-if="detailModal.data.approver && detailModal.data.approved_at">
+                    <p class="text-xs text-slate-600">
+                        Diputuskan oleh <strong x-text="detailModal.data.approver.name"></strong> pada <span x-text="formatDate(detailModal.data.approved_at)"></span>.
+                    </p>
+                </template>
+                <div x-show="isAdmin" class="flex flex-wrap items-center gap-2 pt-1">
+                    <button type="button" @click="approveCard(detailModal.data.id, 'approved')"
+                            class="min-h-[40px] px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Setujui Tugas
+                    </button>
+                    <button type="button" @click="approveCard(detailModal.data.id, 'rejected')"
+                            class="min-h-[40px] px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Minta Revisi
+                    </button>
+                </div>
             </div>
 
             <!-- Bukti & Laporan Hasil (Upload / View) -->
@@ -624,11 +665,12 @@
 
                     <div class="flex items-center justify-between gap-3 pt-2">
                         <div class="flex items-center gap-2">
-                            <!-- Delete Card Button -->
-                            <button type="button" 
+                            <!-- Delete Card Button (Super Admin Only) -->
+                            <button type="button"
+                                    x-show="isAdmin"
                                     @click="deleteCard(detailModal.data.id)"
-                                    class="px-3.5 py-2.5 min-h-[44px] text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5">
-                                <i class="fa-regular fa-trash-can"></i> Hapus
+                                    class="px-3.5 py-2.5 min-h-[44px] text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer">
+                                <i class="fa-regular fa-trash-can" aria-hidden="true"></i> Hapus
                             </button>
 
                             <!-- Archive Single Card Button -->
@@ -852,6 +894,10 @@ function trelloBoardData() {
             });
         },
         deleteCard(cardId) {
+            if (!this.isAdmin) {
+                this.showToast('Hanya Super Admin yang dapat menghapus item To Do List.', 'error');
+                return;
+            }
             if (!confirm('Apakah Anda yakin ingin menghapus kartu tugas ini?')) return;
             
             fetch('{{ url("todo") }}/' + cardId + '/delete', {
@@ -872,6 +918,39 @@ function trelloBoardData() {
                     this.showToast('Tugas berhasil dihapus.', 'success');
                 } else {
                     this.showToast(data.message || 'Gagal menghapus tugas.', 'error');
+                }
+            })
+            .catch(() => {
+                this.showToast('Koneksi terganggu.', 'error');
+            });
+        },
+        approveCard(cardId, approvalStatus = 'approved') {
+            if (!this.isAdmin) {
+                this.showToast('Hanya Super Admin yang dapat menyetujui item To Do List.', 'error');
+                return;
+            }
+
+            fetch('{{ url("todo") }}/' + cardId + '/approve', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ approval_status: approvalStatus })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    if (data.todo) {
+                        this.detailModal.data = Object.assign({}, data.todo);
+                    } else {
+                        this.detailModal.data.approval_status = approvalStatus;
+                    }
+                    this.showToast(data.message || 'Status persetujuan tugas berhasil diperbarui.', 'success');
+                    setTimeout(() => window.location.reload(), 900);
+                } else {
+                    this.showToast(data.message || 'Gagal memperbarui persetujuan tugas.', 'error');
                 }
             })
             .catch(() => {

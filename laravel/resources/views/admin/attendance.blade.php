@@ -12,6 +12,28 @@
         <!-- Dashboard Content -->
         <div class="lg:col-span-3 space-y-6">
 
+            @if(session('success'))
+                <div role="status" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-center gap-3">
+                    <i class="fa-solid fa-circle-check text-emerald-700" aria-hidden="true"></i>
+                    <span>{{ session('success') }}</span>
+                </div>
+            @endif
+            @if(session('error'))
+                <div role="alert" class="bg-rose-50 border border-rose-200 text-rose-800 px-5 py-3.5 rounded-2xl text-sm font-semibold flex items-center gap-3">
+                    <i class="fa-solid fa-circle-exclamation text-rose-700" aria-hidden="true"></i>
+                    <span>{{ session('error') }}</span>
+                </div>
+            @endif
+            @if($errors->any())
+                <div role="alert" class="bg-rose-50 border border-rose-200 text-rose-800 px-5 py-3.5 rounded-2xl text-sm font-semibold">
+                    <ul class="list-disc list-inside space-y-1">
+                        @foreach($errors->all() as $err)
+                            <li>{{ $err }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
             {{-- Real-time WITA Clock Widget --}}
             <x-live-clock variant="card" />
 
@@ -100,16 +122,23 @@
                 {{-- Status hari ini --}}
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     @php
-                        $hasCheckIn  = $todayAttendance->where('type', 'check_in')->isNotEmpty();
+                        $myCheckIn   = $todayAttendance->where('type', 'check_in')->first();
+                        $hasCheckIn  = $myCheckIn !== null;
+                        $myCheckInLate = $hasCheckIn && $myCheckIn->isLate($attendanceLateTime ?? '08:00');
                         $hasCheckOut = $todayAttendance->where('type', 'check_out')->isNotEmpty();
                         $hasSakit    = $todayAttendance->where('type', 'sakit')->isNotEmpty();
                         $hasIzin     = $todayAttendance->where('type', 'izin')->isNotEmpty();
                     @endphp
                     <div class="flex items-center gap-2.5 p-3 rounded-2xl border {{ $hasCheckIn ? 'bg-white border-slate-300 shadow-xs' : 'bg-slate-50 border-slate-200' }}">
-                        <i class="fa-solid fa-right-to-bracket text-sm {{ $hasCheckIn ? 'text-emerald-700' : 'text-slate-500' }}" aria-hidden="true"></i>
+                        <i class="fa-solid fa-right-to-bracket text-sm {{ $hasCheckIn ? ($myCheckInLate ? 'text-rose-700' : 'text-emerald-700') : 'text-slate-500' }}" aria-hidden="true"></i>
                         <div>
-                            <p class="text-[11px] font-black uppercase tracking-wider {{ $hasCheckIn ? 'text-emerald-700' : 'text-slate-600' }}">Check In</p>
-                            <p class="text-xs font-bold text-slate-800">{{ $hasCheckIn ? $todayAttendance->where('type','check_in')->first()->formatWita('H:i') . ' WITA' : '-' }}</p>
+                            <p class="text-[11px] font-black uppercase tracking-wider {{ $hasCheckIn ? ($myCheckInLate ? 'text-rose-700' : 'text-emerald-700') : 'text-slate-600' }}">
+                                Check In
+                                @if($myCheckInLate)
+                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px]">Terlambat</span>
+                                @endif
+                            </p>
+                            <p class="text-xs font-bold text-slate-800">{{ $hasCheckIn ? $myCheckIn->formatWita('H:i') . ' WITA' : '-' }}</p>
                         </div>
                     </div>
                     <div class="flex items-center gap-2.5 p-3 rounded-2xl border {{ $hasCheckOut ? 'bg-white border-slate-300 shadow-xs' : 'bg-slate-50 border-slate-200' }}">
@@ -209,19 +238,71 @@
                 </div>
             </div>
             
-            {{-- Header Page Title & Export Button --}}
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div class="space-y-1">
-                    <h1 class="text-2xl sm:text-3xl font-montserrat font-black text-slate-900 uppercase tracking-tight italic">
-                        Log Absensi <span class="text-primary-600">GPS Pegawai</span>
-                    </h1>
-                    <div class="w-12 h-1 bg-primary-500 rounded-full"></div>
+            {{-- Header Page Title, Google Drive & Export Button --}}
+            <div x-data="{ showAttSettings: false }" class="space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="space-y-1">
+                        <h1 class="text-2xl sm:text-3xl font-montserrat font-black text-slate-900 uppercase tracking-tight italic">
+                            Log Absensi <span class="text-primary-600">GPS Pegawai</span>
+                        </h1>
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">
+                                <i class="fa-regular fa-clock text-[#063f5c]" aria-hidden="true"></i>
+                                Batas Tepat Waktu: {{ $attendanceLateTime ?? '08:00' }} WITA
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                                Hari Ini Tepat Waktu: {{ $todayOnTimeCount ?? 0 }}
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-bold">
+                                Hari Ini Terlambat: {{ $todayLateCount ?? 0 }}
+                            </span>
+                        </div>
+                    </div>
+                    
+                    <div class="flex flex-wrap items-center gap-2">
+                        @if(!empty($attendanceGdriveUrl))
+                            <a href="{{ $attendanceGdriveUrl }}" target="_blank" rel="noopener noreferrer"
+                               class="min-h-[44px] px-4 py-2.5 bg-[#063f5c] hover:bg-[#04324a] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors">
+                                <i class="fa-brands fa-google-drive text-sm" aria-hidden="true"></i> Google Drive
+                            </a>
+                        @endif
+
+                        @if(Auth::user()->isAdmin())
+                            <button type="button" @click="showAttSettings = !showAttSettings" :aria-expanded="showAttSettings ? 'true' : 'false'"
+                                    class="min-h-[44px] px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer">
+                                <i class="fa-solid fa-gear text-sm" aria-hidden="true"></i> Pengaturan
+                            </button>
+                        @endif
+
+                        {{-- Export Button (Excel/CSV) --}}
+                        <a href="{{ route('admin.attendance.export', request()->all()) }}" class="min-h-[44px] px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors">
+                            <i class="fa-solid fa-file-excel text-sm" aria-hidden="true"></i> Export CSV
+                        </a>
+                    </div>
                 </div>
-                
-                {{-- Export Button (Excel/CSV) --}}
-                <a href="{{ route('admin.attendance.export', request()->all()) }}" class="min-h-[44px] px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors">
-                    <i class="fa-solid fa-file-excel text-sm" aria-hidden="true"></i> Export Excel
-                </a>
+
+                @if(Auth::user()->isAdmin())
+                    <div x-show="showAttSettings" x-transition style="display:none;" class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                        <form action="{{ route('admin.attendance.settings') }}" method="POST" class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                            @csrf
+                            <div>
+                                <label for="attendance_late_time" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-1.5">Batas Jam Masuk (WITA)</label>
+                                <input id="attendance_late_time" type="time" name="attendance_late_time" value="{{ $attendanceLateTime ?? '08:00' }}" required
+                                       class="w-full min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 outline-none focus:border-primary-600">
+                            </div>
+                            <div>
+                                <label for="attendance_gdrive_url" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-1.5">Tautan Folder Google Drive Absensi</label>
+                                <input id="attendance_gdrive_url" type="url" name="attendance_gdrive_url" value="{{ $attendanceGdriveUrl ?? '' }}" placeholder="https://drive.google.com/drive/folders/..."
+                                       class="w-full min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-primary-600">
+                            </div>
+                            <div>
+                                <button type="submit" class="w-full min-h-[44px] bg-[#063f5c] hover:bg-[#04324a] text-white rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider transition-colors cursor-pointer">
+                                    Simpan Pengaturan
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                @endif
             </div>
 
             {{-- Filter Bar sesuai Kolom --}}
@@ -274,6 +355,7 @@
                                 <tr class="border-b border-slate-200 text-xs font-black uppercase tracking-wider text-slate-600">
                                     <th class="pb-4">Pegawai</th>
                                     <th class="pb-4">Tipe Absen</th>
+                                    <th class="pb-4">Ketepatan</th>
                                     <th class="pb-4">Tanggal &amp; Waktu</th>
                                     <th class="pb-4">Lokasi / Keterangan</th>
                                     <th class="pb-4">Koordinat GPS</th>
@@ -282,6 +364,9 @@
                             </thead>
                             <tbody class="text-xs font-semibold text-slate-700 uppercase tracking-wide">
                                 @foreach($attendances as $att)
+                                    @php
+                                        $isLateRow = $att->isLate($attendanceLateTime ?? '08:00');
+                                    @endphp
                                     <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50 transition-colors">
                                         <td class="py-4 pr-4">
                                             <span class="block text-slate-800 font-bold">{{ $att->user->name ?? 'Unknown User' }}</span>
@@ -296,6 +381,17 @@
                                                 <span class="inline-block whitespace-nowrap text-xs font-black uppercase tracking-wider text-amber-800">Sakit</span>
                                             @else
                                                 <span class="inline-block whitespace-nowrap text-xs font-black uppercase tracking-wider text-rose-700">Izin</span>
+                                            @endif
+                                        </td>
+                                        <td class="py-4 pr-4 whitespace-nowrap">
+                                            @if($att->type === 'check_in')
+                                                @if($isLateRow)
+                                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-black uppercase tracking-wider">Terlambat</span>
+                                                @else
+                                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-black uppercase tracking-wider">Tepat Waktu</span>
+                                                @endif
+                                            @else
+                                                <span class="text-slate-400 font-bold">-</span>
                                             @endif
                                         </td>
                                         <td class="py-4 pr-4 whitespace-nowrap text-slate-800 font-mono">{{ $att->formatWita('d M Y, H:i') }} <span class="text-xs font-sans font-bold text-primary-700">WITA</span></td>

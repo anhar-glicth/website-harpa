@@ -36,6 +36,32 @@ class Attendance extends Model
         return $this->created_at->copy()->timezone(self::WITA_TIMEZONE)->format($format);
     }
 
+    /**
+     * Cek apakah absensi check_in melewati jam batas terlambat (WITA).
+     */
+    public function isLate(string $lateTime = '08:00'): bool
+    {
+        if ($this->type !== 'check_in' || !$this->created_at) {
+            return false;
+        }
+
+        $cutoff = preg_match('/^\d{2}:\d{2}$/', $lateTime) ? $lateTime : '08:00';
+
+        return $this->formatWita('H:i') > $cutoff;
+    }
+
+    /**
+     * Label status ketepatan waktu untuk tampilan & ekspor.
+     */
+    public function ketepatanLabel(string $lateTime = '08:00'): string
+    {
+        if ($this->type !== 'check_in') {
+            return '-';
+        }
+
+        return $this->isLate($lateTime) ? 'Terlambat' : 'Tepat Waktu';
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);

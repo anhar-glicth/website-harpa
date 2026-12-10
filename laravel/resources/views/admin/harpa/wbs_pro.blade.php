@@ -60,6 +60,52 @@
             </div>
         @endif
 
+        <!-- LAYAR PERIKSA 2 LANGKAH WBS PRO -->
+        @if(!empty($wbsPreview))
+            <div class="bg-white rounded-3xl border-2 border-[#063f5c] p-6 sm:p-8 shadow-sm space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                    <div>
+                        <span class="text-xs font-black uppercase tracking-wider text-amber-800">Layar Periksa Hasil WBS Pro (Belum Tersimpan)</span>
+                        <h2 class="text-base font-montserrat font-black text-slate-900 mt-0.5">File: {{ $wbsPreview['file_name'] ?? '-' }} ({{ number_format($wbsPreview['total_rows'] ?? 0) }} baris)</h2>
+                    </div>
+                    <form action="{{ route('admin.harpa.wbs.submit') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="cancel_preview" value="1">
+                        <button type="submit" class="min-h-[44px] px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer">Batalkan</button>
+                    </form>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
+                        <span class="text-slate-600 font-bold block">Mati (Dikenal di Master)</span>
+                        <span class="text-lg font-black text-rose-800">{{ number_format($wbsPreview['known_dead_count'] ?? 0) }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                        <span class="text-slate-600 font-bold block">Mati (Belum Dikenal, Disimpan)</span>
+                        <span class="text-lg font-black text-amber-800">{{ number_format($wbsPreview['unknown_dead_count'] ?? 0) }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <span class="text-slate-600 font-bold block">Aktif (Dilewati)</span>
+                        <span class="text-lg font-black text-emerald-800">{{ number_format($wbsPreview['active_count'] ?? 0) }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <span class="text-slate-600 font-bold block">Format Tidak Valid</span>
+                        <span class="text-lg font-black text-slate-800">{{ number_format($wbsPreview['invalid_count'] ?? 0) }}</span>
+                    </div>
+                </div>
+
+                <p class="text-xs text-slate-600 leading-relaxed">Nomor mati yang belum dikenal tetap disimpan ke tabel cek WA dan status matinya otomatis aktif bila nomor tersebut masuk lewat impor donasi atau blast di kemudian hari.</p>
+
+                <form action="{{ route('admin.harpa.wbs.submit') }}" method="POST" class="flex justify-end">
+                    @csrf
+                    <input type="hidden" name="confirm_token" value="{{ $wbsPreview['token'] }}">
+                    <button type="submit" class="min-h-[44px] px-6 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs uppercase tracking-wider shadow-xs cursor-pointer">
+                        <i class="fa-solid fa-floppy-disk mr-1.5" aria-hidden="true"></i> Simpan Hasil WBS Pro
+                    </button>
+                </form>
+            </div>
+        @endif
+
         <!-- STATS & INFO ALUR E -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm flex items-center gap-4">

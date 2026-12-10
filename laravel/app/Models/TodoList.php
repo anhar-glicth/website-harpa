@@ -14,6 +14,9 @@ class TodoList extends Model
         'description',
         'deadline',
         'status',
+        'approval_status',
+        'approved_by',
+        'approved_at',
         'result_attachment',
         'result_note',
         'completed_at',
@@ -22,6 +25,7 @@ class TodoList extends Model
     protected $casts = [
         'deadline' => 'datetime',
         'completed_at' => 'datetime',
+        'approved_at' => 'datetime',
     ];
 
     public function user()
@@ -32,5 +36,10 @@ class TodoList extends Model
     public function assigner()
     {
         return $this->belongsTo(User::class, 'assigned_by');
+    }
+
+    public function approver()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 }

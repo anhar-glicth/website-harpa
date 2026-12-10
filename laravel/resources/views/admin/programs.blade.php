@@ -138,8 +138,11 @@
                         <thead>
                             <tr class="border-b border-slate-200 text-xs font-black uppercase tracking-wider text-slate-600">
                                 <th class="pb-4 w-8">#</th>
-                                <th class="pb-4">Program</th>
+                                <th class="pb-4">Kode / Program</th>
                                 <th class="pb-4">Rumpun Program</th>
+                                <th class="pb-4">Wilayah</th>
+                                <th class="pb-4">Jenis Bantuan &amp; Dana</th>
+                                <th class="pb-4">Penerima &amp; Momen</th>
                                 <th class="pb-4">Deskripsi</th>
                                 <th class="pb-4 text-center">Aktif</th>
                                 <th class="pb-4 text-right">Aksi</th>
@@ -152,6 +155,9 @@
                                         {{ $programs->firstItem() + $index }}
                                     </td>
                                     <td class="py-4">
+                                        @if(!empty($item->code))
+                                            <span class="font-mono text-[11px] font-bold text-[#063f5c] block">{{ $item->code }}</span>
+                                        @endif
                                         <span class="font-bold text-slate-900">{{ $item->name }}</span>
                                     </td>
                                     <td class="py-4">
@@ -163,6 +169,15 @@
                                         @else
                                             <span class="text-slate-600 text-xs">-</span>
                                         @endif
+                                    </td>
+                                    <td class="py-4 text-xs text-slate-700 font-semibold">{{ $item->wilayah ?: '-' }}</td>
+                                    <td class="py-4 text-xs text-slate-700">
+                                        <span class="font-semibold block">{{ $item->jenis_bantuan ?: '-' }}</span>
+                                        <span class="text-[11px] text-slate-500">{{ $item->jenis_dana ?: '-' }}</span>
+                                    </td>
+                                    <td class="py-4 text-xs text-slate-700">
+                                        <span class="font-semibold block">{{ $item->penerima ?: '-' }}</span>
+                                        <span class="text-[11px] text-slate-500">{{ $item->momen ?: '-' }}</span>
                                     </td>
                                     <td class="py-4">
                                         <span class="text-slate-600 text-xs">{{ Str::limit($item->description, 55) ?: '-' }}</span>
@@ -252,6 +267,38 @@
                         @endforeach
                     </select>
                 </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="add_program_code" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Kode Program (PRG)</label>
+                        <input id="add_program_code" type="text" name="code" placeholder="Contoh: PRG-001"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-mono font-bold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="add_program_wilayah" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Wilayah</label>
+                        <input id="add_program_wilayah" type="text" name="wilayah" placeholder="Contoh: Palestina / Gaza / NTB"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="add_program_bantuan" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Jenis Bantuan</label>
+                        <input id="add_program_bantuan" type="text" name="jenis_bantuan" placeholder="Contoh: Air Bersih / Pangan"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="add_program_dana" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Jenis Dana</label>
+                        <input id="add_program_dana" type="text" name="jenis_dana" placeholder="Contoh: Sedekah / Zakat / Wakaf"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="add_program_penerima" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Penerima Manfaat</label>
+                        <input id="add_program_penerima" type="text" name="penerima" placeholder="Contoh: Pengungsi / Yatim"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="add_program_momen" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Momen</label>
+                        <input id="add_program_momen" type="text" name="momen" placeholder="Contoh: Ramadhan / Qurban / Non-Momen"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                </div>
                 <div>
                     <label for="add_program_desc" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Deskripsi</label>
                     <textarea id="add_program_desc" name="description" rows="3" placeholder="Deskripsi singkat program..."
@@ -309,6 +356,38 @@
                     <label for="edit_program_name" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Nama Program <span class="text-rose-700">*</span></label>
                     <input id="edit_program_name" type="text" name="name" x-model="editData.name" required
                            class="w-full min-h-[44px] px-4 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="edit_program_code" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Kode Program (PRG)</label>
+                        <input id="edit_program_code" type="text" name="code" x-model="editData.code"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-mono font-bold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="edit_program_wilayah" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Wilayah</label>
+                        <input id="edit_program_wilayah" type="text" name="wilayah" x-model="editData.wilayah"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="edit_program_bantuan" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Jenis Bantuan</label>
+                        <input id="edit_program_bantuan" type="text" name="jenis_bantuan" x-model="editData.jenis_bantuan"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="edit_program_dana" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Jenis Dana</label>
+                        <input id="edit_program_dana" type="text" name="jenis_dana" x-model="editData.jenis_dana"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="edit_program_penerima" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Penerima Manfaat</label>
+                        <input id="edit_program_penerima" type="text" name="penerima" x-model="editData.penerima"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="edit_program_momen" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Momen</label>
+                        <input id="edit_program_momen" type="text" name="momen" x-model="editData.momen"
+                               class="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-800">
+                    </div>
                 </div>
                 <div>
                     <label for="edit_program_group" class="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">Rumpun Program</label>

@@ -71,6 +71,8 @@ class MarketingController extends Controller
                 'scaleCount'       => 0,
                 'maintainCount'    => 0,
                 'stopCount'        => 0,
+                'stages'           => MarketingAdsData::STAGES,
+                'stageCounts'      => array_fill_keys(array_keys(MarketingAdsData::STAGES), 0),
                 'barDates'         => [],
                 'barSpends'        => [],
                 'barDonations'     => [],
@@ -133,6 +135,23 @@ class MarketingController extends Controller
         $scaleCount = (clone $query)->where('decision', 'SCALE')->count();
         $maintainCount = (clone $query)->where('decision', 'MAINTAIN')->count();
         $stopCount = (clone $query)->where('decision', 'STOP')->count();
+
+        // Alur Progres Digital Campaign (6 Tahap)
+        $stages = MarketingAdsData::STAGES;
+        $stageCounts = array_fill_keys(array_keys($stages), 0);
+        if (Schema::hasColumn('marketing_ads_data', 'campaign_stage')) {
+            $rawStages = (clone $query)
+                ->selectRaw("COALESCE(NULLIF(campaign_stage, ''), 'tayang') as st, COUNT(*) as total")
+                ->groupBy('st')
+                ->pluck('total', 'st');
+            foreach ($rawStages as $stKey => $cnt) {
+                if (isset($stageCounts[$stKey])) {
+                    $stageCounts[$stKey] = (int) $cnt;
+                }
+            }
+        } else {
+            $stageCounts['tayang'] = (clone $query)->count();
+        }
 
         // 1. Data Diagram Batang (Bar Chart): Spend vs Donasi per Tanggal
         $barDataRaw = (clone $query)
@@ -212,6 +231,8 @@ class MarketingController extends Controller
             'scaleCount',
             'maintainCount',
             'stopCount',
+            'stages',
+            'stageCounts',
             'barDates',
             'barSpends',
             'barDonations',
@@ -246,10 +267,12 @@ class MarketingController extends Controller
         $platform = $request->query('platform');
         $decision = $request->query('decision');
         $status = $request->query('status');
+        $stage = $request->query('campaign_stage');
         $program = $request->query('program');
         $pic = $request->query('pic');
         $dateFrom = $request->query('date_from');
         $dateTo = $request->query('date_to');
+        $stages = MarketingAdsData::STAGES;
 
         if (!$this->ensureTableExists()) {
             return view('admin.marketing.index', [
@@ -259,6 +282,8 @@ class MarketingController extends Controller
                 'platform'         => 'ALL',
                 'decision'         => 'ALL',
                 'status'           => 'ALL',
+                'stage'            => 'ALL',
+                'stages'           => $stages,
                 'program'          => 'ALL',
                 'pic'              => 'ALL',
                 'dateFrom'         => null,
@@ -294,6 +319,10 @@ class MarketingController extends Controller
             $query->where('status', $status);
         }
 
+        if ($stage && $stage !== 'ALL' && Schema::hasColumn('marketing_ads_data', 'campaign_stage')) {
+            $query->where('campaign_stage', $stage);
+        }
+
         if ($program && $program !== 'ALL') {
             $query->where('program_name', $program);
         }
@@ -316,7 +345,7 @@ class MarketingController extends Controller
         $picsList = MarketingAdsData::whereNotNull('pic')->where('pic', '!=', '')->distinct()->orderBy('pic')->pluck('pic');
 
         return view('admin.marketing.index', compact(
-            'ads', 'search', 'platform', 'decision', 'status', 'program', 'pic', 'dateFrom', 'dateTo', 'programsList', 'picsList'
+            'ads', 'search', 'platform', 'decision', 'status', 'stage', 'stages', 'program', 'pic', 'dateFrom', 'dateTo', 'programsList', 'picsList'
         ));
     }
 
@@ -364,6 +393,7 @@ class MarketingController extends Controller
             'conversions'        => 'nullable|integer|min:0',
             'donation_amount'    => 'nullable|numeric|min:0',
             'status'             => 'required|in:ACTIVE,PAUSED,ARCHIVED',
+            'campaign_stage'     => 'nullable|in:' . implode(',', array_keys(MarketingAdsData::STAGES)),
             'decision'           => 'nullable|in:AUTO,SCALE,MAINTAIN,STOP',
             'notes'              => 'nullable|string',
         ]);
@@ -375,6 +405,7 @@ class MarketingController extends Controller
         $validated['add_to_cart'] = $validated['add_to_cart'] ?? 0;
         $validated['conversions'] = $validated['conversions'] ?? 0;
         $validated['donation_amount'] = $validated['donation_amount'] ?? 0;
+        $validated['campaign_stage'] = $validated['campaign_stage'] ?? 'tayang';
         $validated['created_by'] = Auth::id();
         $validated = $this->resolveProgramLink($validated);
 
@@ -430,6 +461,7 @@ class MarketingController extends Controller
             'conversions'        => 'nullable|integer|min:0',
             'donation_amount'    => 'nullable|numeric|min:0',
             'status'             => 'required|in:ACTIVE,PAUSED,ARCHIVED',
+            'campaign_stage'     => 'nullable|in:' . implode(',', array_keys(MarketingAdsData::STAGES)),
             'decision'           => 'nullable|in:AUTO,SCALE,MAINTAIN,STOP',
             'notes'              => 'nullable|string',
         ]);
@@ -441,6 +473,7 @@ class MarketingController extends Controller
         $validated['add_to_cart'] = $validated['add_to_cart'] ?? 0;
         $validated['conversions'] = $validated['conversions'] ?? 0;
         $validated['donation_amount'] = $validated['donation_amount'] ?? 0;
+        $validated['campaign_stage'] = $validated['campaign_stage'] ?? ($ad->campaign_stage ?: 'tayang');
         if (!$request->has('program_id') && $request->has('program_name')) {
             $validated['program_id'] = null;
         }
@@ -449,6 +482,26 @@ class MarketingController extends Controller
         $ad->update($validated);
 
         return redirect()->route('admin.marketing.index')->with('success', 'Data iklan marketing berhasil diperbarui!');
+    }
+
+    /**
+     * Perbarui cepat tahap progres digital campaign
+     */
+    public function updateStage(Request $request, $id)
+    {
+        if ($resp = $this->denyIfCannotAccess('marketing_input')) {
+            return $resp;
+        }
+
+        $validated = $request->validate([
+            'campaign_stage' => 'required|in:' . implode(',', array_keys(MarketingAdsData::STAGES)),
+        ]);
+
+        $ad = MarketingAdsData::findOrFail($id);
+        $ad->campaign_stage = $validated['campaign_stage'];
+        $ad->save();
+
+        return redirect()->back()->with('success', 'Tahap progres campaign diperbarui ke ' . $ad->stage_label . '.');
     }
 
     /**

@@ -191,6 +191,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::middleware('menu:attendance')->group(function () {
         Route::get('/admin/attendance', [AdminController::class, 'attendanceList'])->name('admin.attendance');
         Route::get('/admin/attendance/export', [AdminController::class, 'exportAttendance'])->name('admin.attendance.export');
+        Route::post('/admin/attendance/settings', [AdminController::class, 'updateAttendanceSettings'])->name('admin.attendance.settings');
     });
     Route::middleware('menu:tasks')->group(function () {
         Route::get('/admin/tasks', [AdminController::class, 'taskList'])->name('admin.tasks');
@@ -199,6 +200,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/admin/tasks/archive-completed', [AdminController::class, 'archiveCompletedTasks'])->name('admin.tasks.archive_completed');
         Route::post('/admin/tasks/{id}/archive', [AdminController::class, 'archiveTask'])->name('admin.tasks.archive');
         Route::post('/admin/tasks/{id}/restore', [AdminController::class, 'restoreTask'])->name('admin.tasks.restore');
+        Route::post('/admin/tasks/{id}/approve', [AdminController::class, 'approveTask'])->name('admin.tasks.approve');
         Route::delete('/admin/tasks/{id}/delete', [AdminController::class, 'deleteTask'])->name('admin.tasks.delete');
         Route::get('/admin/tasks/export', [AdminController::class, 'exportTasks'])->name('admin.tasks.export');
     });
@@ -210,6 +212,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::post('/todo/{id}/move', [AdminController::class, 'moveTask'])->name('todo.move');
     Route::post('/todo/{id}/archive', [AdminController::class, 'archiveTask'])->name('todo.archive');
     Route::post('/todo/{id}/restore', [AdminController::class, 'restoreTask'])->name('todo.restore');
+    Route::post('/todo/{id}/approve', [AdminController::class, 'approveTask'])->name('todo.approve');
     Route::delete('/todo/{id}/delete', [AdminController::class, 'deleteTask'])->name('todo.delete');
     
     // Transaction Management Routes
@@ -276,6 +279,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::match(['get', 'post', 'delete'], '/transactions/{donasiId}/delete', [HarpaDataController::class, 'deleteTransaction'])->name('transaction.delete');
         Route::get('/blast', [HarpaDataController::class, 'blastHistory'])->name('blast_history');
         Route::post('/blast', [HarpaDataController::class, 'importBlastSubmit'])->name('blast.submit');
+        Route::post('/blast/update-broadcast', [HarpaDataController::class, 'updateBroadcastMeta'])->name('blast.update_broadcast');
+        Route::post('/blast/delete-broadcast', [HarpaDataController::class, 'deleteBroadcast'])->name('blast.delete_broadcast');
         Route::post('/blast/manual', [HarpaDataController::class, 'storeManualBlast'])->name('blast.manual');
         Route::get('/wbs', [HarpaDataController::class, 'wbsPro'])->name('wbs');
         Route::post('/wbs', [HarpaDataController::class, 'importWbsSubmit'])->name('wbs.submit');
@@ -313,6 +318,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/ads/store', [MarketingController::class, 'store'])->name('store');
         Route::get('/ads/{id}/edit', [MarketingController::class, 'edit'])->name('edit');
         Route::put('/ads/{id}/update', [MarketingController::class, 'update'])->name('update');
+        Route::post('/ads/{id}/stage', [MarketingController::class, 'updateStage'])->name('update_stage');
         Route::delete('/ads/{id}/delete', [MarketingController::class, 'destroy'])->name('destroy');
         Route::get('/ads/export', [MarketingController::class, 'export'])->name('export');
         Route::post('/ads/import', [MarketingController::class, 'import'])->name('import');

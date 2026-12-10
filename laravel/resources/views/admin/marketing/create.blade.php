@@ -322,14 +322,26 @@
                         </div>
                     </div>
 
-                    <!-- Baris 5: Status, Keputusan Manual & Catatan -->
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- Baris 5: Tahap Progres, Status, Keputusan Manual & Catatan -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
-                                Status Iklan <span class="text-rose-500">*</span>
+                            <label for="mkt_create_stage" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                                Tahap Progres Digital Campaign <span class="text-rose-700">*</span>
                             </label>
-                            <select name="status" required
-                                    class="w-full text-xs font-bold text-slate-800 rounded-xl border-slate-200 focus:ring-primary-500 focus:border-primary-500 py-3">
+                            <select id="mkt_create_stage" name="campaign_stage" required
+                                    class="w-full min-h-[44px] text-xs font-bold text-slate-800 rounded-xl border-slate-300 focus:ring-primary-600 focus:border-primary-600 py-2.5">
+                                @foreach(\App\Models\MarketingAdsData::STAGES as $stKey => $stLabel)
+                                    <option value="{{ $stKey }}" {{ old('campaign_stage', 'tayang') === $stKey ? 'selected' : '' }}>{{ $stLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label for="mkt_create_status" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                                Status Iklan <span class="text-rose-700">*</span>
+                            </label>
+                            <select id="mkt_create_status" name="status" required
+                                    class="w-full min-h-[44px] text-xs font-bold text-slate-800 rounded-xl border-slate-300 focus:ring-primary-600 focus:border-primary-600 py-2.5">
                                 <option value="ACTIVE" {{ old('status', 'ACTIVE') === 'ACTIVE' ? 'selected' : '' }}>ACTIVE (Sedang Berjalan)</option>
                                 <option value="PAUSED" {{ old('status') === 'PAUSED' ? 'selected' : '' }}>PAUSED (Dijeda Sementara)</option>
                                 <option value="ARCHIVED" {{ old('status') === 'ARCHIVED' ? 'selected' : '' }}>ARCHIVED (Diarsipkan / Selesai)</option>

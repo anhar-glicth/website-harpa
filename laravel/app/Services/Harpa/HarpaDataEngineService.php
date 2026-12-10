@@ -340,6 +340,7 @@ class HarpaDataEngineService
             'kode_unik'  => ['required' => false, 'template_col' => true,  'aliases' => ['unique_code', 'kode_unik']],
             'status'     => ['required' => true,  'template_col' => true,  'aliases' => ['status', 'payment_status']],
             'via_bayar'  => ['required' => false, 'template_col' => true,  'aliases' => ['via_bayar', 'payment_method', 'bank']],
+            'tools'      => ['required' => false, 'template_col' => false, 'aliases' => ['tools', 'tool', 'channel_konversi', 'konversi']],
             'email'      => ['required' => false, 'template_col' => false, 'aliases' => ['email', 'donor_email', 'surel']],
         ];
 
@@ -475,7 +476,13 @@ class HarpaDataEngineService
         $unmappedCampaigns = [];
         $duplicateInvoices = [];
         $dateErrors = [];
+        $periodMismatches = [];
         $tanpaNomorCount = 0;
+        $tanpaNomorNominal = 0.0;
+        $successCount = 0;
+        $successNominal = 0.0;
+        $waitingCount = 0;
+        $waitingNominal = 0.0;
         $firstId = null;
         $lastId = null;
 
@@ -489,6 +496,7 @@ class HarpaDataEngineService
         $uniqueCol = $cols['kode_unik'];
         $statusCol = $cols['status'];
         $viaCol = $cols['via_bayar'];
+        $toolsCol = $cols['tools'] ?? -1;
         $emailCol = $cols['email'];
 
         foreach ($rows as $rowIndex => $r) {
@@ -522,6 +530,12 @@ class HarpaDataEngineService
                 $dateErrors[] = [
                     'row'   => $rowIndex + 2,
                     'raw'   => $rawDate,
+                    'invId' => $invId,
+                ];
+            } elseif ($parsedDate->format('Y-m') !== $periode) {
+                $periodMismatches[] = [
+                    'row'   => $rowIndex + 2,
+                    'date'  => $parsedDate->toDateString(),
                     'invId' => $invId,
                 ];
             }
@@ -572,6 +586,24 @@ class HarpaDataEngineService
             $rawStatus = strtolower(trim((string)($r[$statusCol] ?? 'success')));
             $statusBayar = str_contains($rawStatus, 'wait') || str_contains($rawStatus, 'pend') ? 'waiting' : 'success';
 
+            if ($statusBayar === 'waiting') {
+                $waitingCount++;
+                $waitingNominal += $amount;
+            } else {
+                $successCount++;
+                $successNominal += $amount;
+            }
+            if (!$isPhoneValid) {
+                $tanpaNomorNominal += $amount;
+            }
+
+            $rawTools = $toolsCol >= 0 ? strtolower(trim((string)($r[$toolsCol] ?? ''))) : '';
+            if ($source === 'WA') {
+                $channelKonversi = str_contains($rawTools, 'organik') ? 'organik' : 'everpro';
+            } else {
+                $channelKonversi = str_contains($rawTools, 'everpro') ? 'everpro' : 'organik';
+            }
+
             $rawEmail = $emailCol >= 0 ? ($r[$emailCol] ?? null) : null;
 
             $parsedRows[] = [
@@ -590,27 +622,38 @@ class HarpaDataEngineService
                 'total'               => $total,
                 'status_bayar'        => $statusBayar,
                 'channel_donasi'      => $source === 'WA' ? 'wa' : ($source === 'IM' ? 'web_im' : 'web_fh'),
-                'channel_konversi'    => $source === 'WA' ? 'everpro' : 'organik',
+                'channel_konversi'    => $channelKonversi,
                 'via_bayar'           => $viaCol >= 0 ? ($r[$viaCol] ?? null) : null,
                 'raw_json'            => $commitDirectly ? json_encode($r) : null,
             ];
         }
         unset($rows, $existingTxRefs, $existingRawRefs);
 
+        $warnings = $headerCheck['warnings'] ?? [];
+        if (!empty($periodMismatches)) {
+            $warnings[] = count($periodMismatches) . " baris memiliki tanggal transaksi di luar periode {$periode}.";
+        }
+
         return [
-            'source'               => $source,
-            'periode'              => $periode,
-            'batch_tarik'          => $batchTarik,
-            'first_id'             => $firstId,
-            'last_id'              => $lastId,
+            'source'                   => $source,
+            'periode'                  => $periode,
+            'batch_tarik'              => $batchTarik,
+            'first_id'                 => $firstId,
+            'last_id'                  => $lastId,
             'parsed_rows'              => $parsedRows,
             'unregistered_numbers'     => $unregisteredNumbers,
             'unregistered_first_dates' => $unregisteredFirstDates,
             'unmapped_campaigns'       => $unmappedCampaigns,
-            'duplicate_invoices'   => $duplicateInvoices,
-            'date_errors'          => $dateErrors,
-            'tanpa_nomor_count'    => $tanpaNomorCount,
-            'column_warnings'      => $headerCheck['warnings'] ?? [],
+            'duplicate_invoices'       => $duplicateInvoices,
+            'date_errors'              => $dateErrors,
+            'period_mismatches'        => $periodMismatches,
+            'tanpa_nomor_count'        => $tanpaNomorCount,
+            'tanpa_nomor_nominal'      => $tanpaNomorNominal,
+            'success_count'            => $successCount,
+            'success_nominal'          => $successNominal,
+            'waiting_count'            => $waitingCount,
+            'waiting_nominal'          => $waitingNominal,
+            'column_warnings'          => $warnings,
             'all_campaigns'        => $allCampaigns,
             'valid_campaign_ids'   => $validCampaignIds,
             'existing_nomor_map'   => $existingNomorMap,
@@ -845,8 +888,15 @@ class HarpaDataEngineService
             'date_errors'          => array_slice($parsed['date_errors'], 0, 100),
             'date_errors_count'    => count($parsed['date_errors']),
             'unmapped_campaigns'   => $parsed['unmapped_campaigns'],
-            'unregistered_numbers' => $parsed['unregistered_numbers'],
-            'tanpa_nomor_count'    => $parsed['tanpa_nomor_count'],
+            'unregistered_numbers'  => $parsed['unregistered_numbers'],
+            'tanpa_nomor_count'     => $parsed['tanpa_nomor_count'],
+            'tanpa_nomor_nominal'   => $parsed['tanpa_nomor_nominal'] ?? 0,
+            'success_count'         => $parsed['success_count'] ?? 0,
+            'success_nominal'       => $parsed['success_nominal'] ?? 0,
+            'waiting_count'         => $parsed['waiting_count'] ?? 0,
+            'waiting_nominal'       => $parsed['waiting_nominal'] ?? 0,
+            'period_mismatch_count' => count($parsed['period_mismatches'] ?? []),
+            'column_warnings'       => $parsed['column_warnings'] ?? [],
         ];
     }
 
@@ -1408,7 +1458,10 @@ class HarpaDataEngineService
         string $filePath,
         string $batchLabel, // perkenalan-YYYY-MM-DD, jumat-YYYY-MM-DD, payday-YYYY-MM-DD
         string $userName,
-        ?string $extension = null
+        ?string $extension = null,
+        bool $dryRun = false,
+        bool $convertUtcToWita = true,
+        array $perBroadcastMeta = []
     ): array {
         @set_time_limit(300);
         @ini_set('memory_limit', '512M');
@@ -1429,7 +1482,6 @@ class HarpaDataEngineService
         $stCol = $headerMap['status'] ?? $headerMap['delivery_status'] ?? 3;
         $tsCol = $headerMap['timestamp'] ?? $headerMap['time'] ?? $headerMap['waktu'] ?? 4;
 
-        // Kumpulkan daftar broadcast_id di file agar pengecekan duplikat cukup 1 query
         $broadcastIdsInFile = [];
         foreach ($rows as $r) {
             $bid = trim((string)($r[$bcCol] ?? ''));
@@ -1445,76 +1497,164 @@ class HarpaDataEngineService
             }
         }
 
+        $hasJenisCol = Schema::hasColumn('raw_blast', 'jenis_broadcast');
+        $hasCampCol = Schema::hasColumn('raw_blast', 'campaign_id');
+        $hasEmptyCol = Schema::hasColumn('kontrol_blast', 'jml_status_kosong');
+        $hasNoBcCol = Schema::hasColumn('kontrol_blast', 'jml_tanpa_broadcast_id');
+
         $importedCount = 0;
         $duplicateCount = 0;
+        $noBroadcastIdCount = 0;
+        $emptyStatusCount = 0;
         $invalidNumbersCount = 0;
-        $statusCounts = ['READ' => 0, 'DELIVERED' => 0, 'SUCCESS' => 0, 'FAILED' => 0, 'LAINNYA' => 0];
+        $statusCounts = ['READ' => 0, 'DELIVERED' => 0, 'SUCCESS' => 0, 'FAILED' => 0, 'LAINNYA' => 0, 'KOSONG' => 0];
         $uniqueNumbers = [];
-        $now = now();
+        $broadcastGroups = [];
+        $now = now('Asia/Makassar');
         $blastInserts = [];
         $perkenalanUpserts = [];
 
-        DB::beginTransaction();
-        try {
-            foreach ($rows as $r) {
-                $rawNumber = (string)($r[$numCol] ?? '');
-                $broadcastId = trim((string)($r[$bcCol] ?? ''));
-                $messageId = $r[$msgCol] ?? null;
-                $rawStatus = $r[$stCol] ?? '';
-                $rawTimestamp = $r[$tsCol] ?? null;
+        foreach ($rows as $r) {
+            $rawNumber = (string)($r[$numCol] ?? '');
+            $broadcastId = trim((string)($r[$bcCol] ?? ''));
+            $messageId = $r[$msgCol] ?? null;
+            $rawStatus = trim((string)($r[$stCol] ?? ''));
+            $rawTimestamp = $r[$tsCol] ?? null;
 
-                $normPhone = MasterNomor::normalize($rawNumber);
-                $cleanNumber = $normPhone['number'] ?: preg_replace('/[^0-9]/', '', $rawNumber);
+            $normPhone = MasterNomor::normalize($rawNumber);
+            $cleanNumber = $normPhone['number'] ?: preg_replace('/[^0-9]/', '', $rawNumber);
 
-                if (!str_starts_with($cleanNumber, '62')) {
-                    $invalidNumbersCount++;
+            if (empty($cleanNumber) || !str_starts_with($cleanNumber, '62')) {
+                $invalidNumbersCount++;
+            }
+
+            if (empty($cleanNumber)) {
+                continue;
+            }
+
+            if ($broadcastId === '') {
+                $noBroadcastIdCount++;
+                $emptyStatusCount++;
+                $statusCounts['KOSONG']++;
+                if (!$dryRun) {
+                    $rowInsert = [
+                        'receiver_number' => $cleanNumber,
+                        'broadcast_id'    => 'TANPA-BC-' . substr(md5($cleanNumber . '|' . json_encode($r)), 0, 10),
+                        'message_id'      => $messageId,
+                        'status'          => '',
+                        'timestamp_blast' => $now,
+                        'batch_tarik'     => $batchLabel,
+                        'raw_json'        => json_encode($r),
+                        'created_at'      => $now,
+                        'updated_at'      => $now,
+                    ];
+                    $blastInserts[] = $rowInsert;
                 }
+                continue;
+            }
 
-                if (empty($cleanNumber) || empty($broadcastId)) {
-                    continue;
-                }
+            $compositeKey = $cleanNumber . '|' . $broadcastId;
+            if (isset($existingBlastKeys[$compositeKey])) {
+                $duplicateCount++;
+                continue;
+            }
+            $existingBlastKeys[$compositeKey] = true;
 
-                // Tolak duplikat kunci unik: receiver_number + broadcast_id
-                $compositeKey = $cleanNumber . '|' . $broadcastId;
-                if (isset($existingBlastKeys[$compositeKey])) {
-                    $duplicateCount++;
-                    continue;
-                }
-                $existingBlastKeys[$compositeKey] = true;
-
+            if ($rawStatus === '') {
+                $statusNorm = '';
+                $emptyStatusCount++;
+                $statusCounts['KOSONG']++;
+            } else {
                 $statusNorm = RawBlast::normalizeStatus($rawStatus);
                 $statusCounts[$statusNorm] = ($statusCounts[$statusNorm] ?? 0) + 1;
-                $uniqueNumbers[$cleanNumber] = true;
+            }
 
-                $dt = $this->parseDateString($rawTimestamp) ?: $now;
+            $uniqueNumbers[$cleanNumber] = true;
 
-                $blastInserts[] = [
+            $dt = null;
+            if (!empty(trim((string) $rawTimestamp))) {
+                $tsText = trim((string) $rawTimestamp);
+                try {
+                    if ($convertUtcToWita) {
+                        $dt = Carbon::parse($tsText, 'UTC')->setTimezone('Asia/Makassar');
+                    } else {
+                        $dt = $this->parseDateString($tsText);
+                    }
+                } catch (\Throwable $e) {
+                    $dt = $this->parseDateString($tsText);
+                }
+            }
+            $dt = $dt ?: $now;
+
+            $bcMeta = $perBroadcastMeta[$broadcastId] ?? [];
+            $rowJenis = $bcMeta['jenis'] ?? explode('-', $batchLabel)[0];
+            $rowDate = $bcMeta['tanggal'] ?? $dt->toDateString();
+            $rowBatchLabel = !empty($bcMeta['jenis']) ? ($rowJenis . '-' . $rowDate) : $batchLabel;
+            $rowCampaignId = !empty($bcMeta['campaign_id']) ? (int) $bcMeta['campaign_id'] : null;
+
+            if (!isset($broadcastGroups[$broadcastId])) {
+                $broadcastGroups[$broadcastId] = [
+                    'broadcast_id' => $broadcastId,
+                    'count'        => 0,
+                    'first_date'   => $dt->toDateString(),
+                    'jenis'        => $rowJenis,
+                ];
+            }
+            $broadcastGroups[$broadcastId]['count']++;
+
+            if (!$dryRun) {
+                $rowInsert = [
                     'receiver_number' => $cleanNumber,
                     'broadcast_id'    => $broadcastId,
                     'message_id'      => $messageId,
                     'status'          => $statusNorm,
-                    'timestamp_blast' => $dt,
-                    'batch_tarik'     => $batchLabel,
+                    'timestamp_blast' => $dt->format('Y-m-d H:i:s'),
+                    'batch_tarik'     => $rowBatchLabel,
                     'raw_json'        => json_encode($r),
                     'created_at'      => $now,
                     'updated_at'      => $now,
                 ];
+                if ($hasJenisCol) {
+                    $rowInsert['jenis_broadcast'] = $rowJenis;
+                }
+                if ($hasCampCol) {
+                    $rowInsert['campaign_id'] = $rowCampaignId;
+                }
+                $blastInserts[] = $rowInsert;
 
-                // Jika jenis broadcast adalah 'perkenalan' dan bukan FAILED -> catat ke ref_perkenalan_terkirim
-                if (str_starts_with($batchLabel, 'perkenalan') && $statusNorm !== 'FAILED') {
+                if ($rowJenis === 'perkenalan' && $statusNorm !== 'FAILED' && $statusNorm !== '') {
                     $perkenalanUpserts[$cleanNumber] = [
                         'no_hp'        => $cleanNumber,
                         'tgl_dikirim'  => $dt->toDateString(),
                         'broadcast_id' => $broadcastId,
-                        'catatan'      => "Dikenalkan lewat {$batchLabel}",
+                        'catatan'      => "Dikenalkan lewat {$rowBatchLabel}",
                         'created_at'   => $now,
                         'updated_at'   => $now,
                     ];
                 }
-
-                $importedCount++;
             }
 
+            $importedCount++;
+        }
+
+        if ($dryRun) {
+            return [
+                'status'                => 'PREVIEW',
+                'batch_label'           => $batchLabel,
+                'total_rows'            => count($rows),
+                'will_import'           => $importedCount,
+                'duplicate_count'       => $duplicateCount,
+                'no_broadcast_id_count' => $noBroadcastIdCount,
+                'empty_status_count'    => $emptyStatusCount,
+                'invalid_numbers_count' => $invalidNumbersCount,
+                'unique_numbers'        => count($uniqueNumbers),
+                'status_breakdown'      => $statusCounts,
+                'broadcast_groups'      => array_values($broadcastGroups),
+            ];
+        }
+
+        DB::beginTransaction();
+        try {
             foreach (array_chunk($blastInserts, 500) as $chunk) {
                 RawBlast::insert($chunk);
             }
@@ -1525,36 +1665,44 @@ class HarpaDataEngineService
                 }
             }
 
-            // Catat ke Kontrol Blast
-            KontrolBlast::create([
-                'tgl_blast'        => now()->toDateString(),
-                'tgl_tarik'        => now(),
+            $kontrolData = [
+                'tgl_blast'        => now('Asia/Makassar')->toDateString(),
+                'tgl_tarik'        => now('Asia/Makassar'),
                 'batch_label'      => $batchLabel,
-                'jml_baris_export' => count($rows),
+                'jml_baris_export' => $importedCount + $noBroadcastIdCount,
                 'jml_nomor_unik'   => count($uniqueNumbers),
                 'ditarik_oleh'     => $userName,
-                'catatan'          => "Impor {$importedCount} pesan. Duplikat ditolak: {$duplicateCount}.",
-            ]);
+                'catatan'          => "Impor {$importedCount} pesan, {$noBroadcastIdCount} tanpa BROADCAST ID, {$duplicateCount} duplikat ditolak.",
+            ];
+            if ($hasEmptyCol) {
+                $kontrolData['jml_status_kosong'] = $emptyStatusCount;
+            }
+            if ($hasNoBcCol) {
+                $kontrolData['jml_tanpa_broadcast_id'] = $noBroadcastIdCount;
+            }
+            KontrolBlast::create($kontrolData);
 
             DB::commit();
 
             return [
-                'status'           => 'SUCCESS',
-                'message'          => "Berhasil mengimpor {$importedCount} pesan blast. ({$duplicateCount} duplikat ditolak).",
-                'batch_label'      => $batchLabel,
-                'total_rows'       => count($rows),
-                'imported_count'   => $importedCount,
-                'duplicate_count'  => $duplicateCount,
-                'unique_numbers'   => count($uniqueNumbers),
-                'status_breakdown' => $statusCounts,
-                'diagnosa'         => $this->getDiagnosaBlast(),
+                'status'                => 'SUCCESS',
+                'message'               => "Berhasil mengimpor {$importedCount} pesan blast (tanpa BROADCAST ID/status kosong: {$emptyStatusCount}, duplikat ditolak: {$duplicateCount}).",
+                'batch_label'           => $batchLabel,
+                'total_rows'            => count($rows),
+                'imported_count'        => $importedCount,
+                'duplicate_count'       => $duplicateCount,
+                'no_broadcast_id_count' => $noBroadcastIdCount,
+                'empty_status_count'    => $emptyStatusCount,
+                'unique_numbers'        => count($uniqueNumbers),
+                'status_breakdown'      => $statusCounts,
+                'diagnosa'              => $this->getDiagnosaBlast(),
             ];
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error("Gagal impor blast: " . $e->getMessage());
             return [
                 'status'  => 'ERROR',
-                'message' => 'Gagal memproses ekspor Everpro: ' . $e->getMessage(),
+                'message' => 'Terjadi kendala saat menyimpan data ekspor Everpro.',
             ];
         }
     }
@@ -1567,15 +1715,23 @@ class HarpaDataEngineService
         $totalRaw = RawBlast::count();
         $totalExportLogs = (int) KontrolBlast::sum('jml_baris_export');
         $uniqueNumbers = RawBlast::distinct('receiver_number')->count('receiver_number');
+        $maxUniqueFromLogs = (int) KontrolBlast::max('jml_nomor_unik');
 
         $read = RawBlast::where('status', 'READ')->count();
         $delivered = RawBlast::where('status', 'DELIVERED')->count();
         $success = RawBlast::where('status', 'SUCCESS')->count();
         $failed = RawBlast::where('status', 'FAILED')->count();
         $lainnya = RawBlast::where('status', 'LAINNYA')->count();
+        $emptyStatusRaw = RawBlast::where(function ($q) {
+            $q->whereNull('status')->orWhere('status', '');
+        })->count();
+        $emptyStatusLogged = Schema::hasColumn('kontrol_blast', 'jml_status_kosong')
+            ? (int) KontrolBlast::sum('jml_status_kosong')
+            : 0;
+        $emptyStatusCount = max($emptyStatusRaw, $emptyStatusLogged);
 
         $non62Count = RawBlast::where('receiver_number', 'not like', '62%')->count();
-        $emptyStatusCount = RawBlast::whereNull('status')->orWhere('status', '')->count();
+        $statusKnownSum = $read + $delivered + $success + $failed + $lainnya + $emptyStatusRaw;
 
         return [
             'check_1_total_match' => [
@@ -1584,14 +1740,14 @@ class HarpaDataEngineService
                 'value'   => "{$totalRaw} vs {$totalExportLogs}",
             ],
             'check_2_unique_numbers' => [
-                'name'    => 'Nomor unik terdaftar di riwayat',
-                'passed'  => $uniqueNumbers > 0 || $totalRaw === 0,
-                'value'   => "{$uniqueNumbers} nomor unik",
+                'name'    => 'Nomor unik riwayat >= nomor unik terbesar di log unggahan',
+                'passed'  => ($totalRaw === 0 && $maxUniqueFromLogs === 0) || ($uniqueNumbers > 0 && $uniqueNumbers >= $maxUniqueFromLogs),
+                'value'   => "{$uniqueNumbers} unik (pembanding log: {$maxUniqueFromLogs})",
             ],
             'check_3_status_sum' => [
-                'name'    => 'READ + DELIVERED + SUCCESS + FAILED = Total pesan',
-                'passed'  => ($read + $delivered + $success + $failed + $lainnya) === $totalRaw,
-                'value'   => "R:{$read}, D:{$delivered}, S:{$success}, F:{$failed}",
+                'name'    => 'READ + DELIVERED + SUCCESS + FAILED + Kosong = Total pesan',
+                'passed'  => $statusKnownSum === $totalRaw,
+                'value'   => "R:{$read}, D:{$delivered}, S:{$success}, F:{$failed}, Kosong:{$emptyStatusRaw}",
             ],
             'check_4_no_lainnya' => [
                 'name'    => 'Status LAINNYA wajib = 0 (Everpro tidak menambah status baru)',
@@ -1604,7 +1760,7 @@ class HarpaDataEngineService
                 'value'   => "{$non62Count} nomor non-62",
             ],
             'check_6_empty_status' => [
-                'name'    => 'Status kosong dari platform (hanya dicatat)',
+                'name'    => 'Baris status kosong / tanpa BROADCAST ID dari file asli',
                 'passed'  => true,
                 'value'   => "{$emptyStatusCount} baris",
             ],
@@ -1612,13 +1768,14 @@ class HarpaDataEngineService
     }
 
     /**
-     * ALUR E: Cek nomor WhatsApp (WBS Pro) & nomor mati.
+     * ALUR E: Cek nomor WhatsApp (WBS Pro) & nomor mati (mendukung layar periksa 2 langkah).
      */
     public function processWbsDeadNumbersImport(
         string $filePath,
         ?string $batchLabel,
         string $userName,
-        ?string $extension = null
+        ?string $extension = null,
+        bool $dryRun = false
     ): array {
         @set_time_limit(300);
         @ini_set('memory_limit', '512M');
@@ -1638,9 +1795,14 @@ class HarpaDataEngineService
         $numCol = $headerMap['phone'] ?? $headerMap['no_hp'] ?? $headerMap['nomor'] ?? $headerMap['whatsapp'] ?? 0;
         $statusCol = $headerMap['status'] ?? $headerMap['wa_status'] ?? $headerMap['status_wa'] ?? 1;
 
+        $knownPhonesMap = MasterNomor::pluck('no_hp')->flip()->all();
         $deadNumbersMarked = 0;
+        $knownDeadCount = 0;
+        $unknownDeadCount = 0;
+        $invalidCount = 0;
+        $activeCount = 0;
         $batchLabel = $batchLabel ?: ('wbs-' . date('YmdHis'));
-        $now = now();
+        $now = now('Asia/Makassar');
         $nowStr = $now->toDateTimeString();
         $todayStr = $now->toDateString();
         $catatan = "Hasil WBS Pro via {$batchLabel} (diunggah oleh {$userName})";
@@ -1648,59 +1810,75 @@ class HarpaDataEngineService
         $cekWaInserts = [];
         $deadPhones = [];
 
-        DB::beginTransaction();
-        try {
-            foreach ($rows as $r) {
-                $rawNumber = (string)($r[$numCol] ?? '');
-                $rawStatus = strtolower(trim((string)($r[$statusCol] ?? '')));
+        foreach ($rows as $r) {
+            $rawNumber = (string)($r[$numCol] ?? '');
+            $rawStatus = strtolower(trim((string)($r[$statusCol] ?? '')));
 
-                $normPhone = MasterNomor::normalize($rawNumber);
-                $cleanNumber = $normPhone['number'] ?: preg_replace('/[^0-9]/', '', $rawNumber);
+            $normPhone = MasterNomor::normalize($rawNumber);
+            $cleanNumber = $normPhone['number'] ?: preg_replace('/[^0-9]/', '', $rawNumber);
 
-                if (empty($cleanNumber)) {
-                    continue;
-                }
-
-                // Deteksi apakah nomor mati: mengandung 'mati', 'invalid', 'tidak aktif', 'bukan wa', 'not found', '0'
-                $isDead = (
-                    str_contains($rawStatus, 'mati') ||
-                    str_contains($rawStatus, 'inact') ||
-                    str_contains($rawStatus, 'invalid') ||
-                    str_contains($rawStatus, 'bukan') ||
-                    str_contains($rawStatus, 'not') ||
-                    str_contains($rawStatus, 'fail') ||
-                    $rawStatus === '0' ||
-                    $rawStatus === 'false'
-                );
-
-                if ($isDead) {
-                    $cekWaInserts[] = [
-                        'no_hp'       => $cleanNumber,
-                        'is_wa_aktif' => false,
-                        'tgl_cek'     => $todayStr,
-                        'catatan'     => $catatan,
-                        'batch_tarik' => $batchLabel,
-                        'created_at'  => $nowStr,
-                        'updated_at'  => $nowStr,
-                    ];
-                    $deadPhones[$cleanNumber] = true;
-                    $deadNumbersMarked++;
-
-                    if (count($cekWaInserts) >= 500) {
-                        RawCekWa::insert($cekWaInserts);
-                        MasterNomor::whereIn('no_hp', array_keys($deadPhones))->update([
-                            'wa_aktif'     => false,
-                            'status_nomor' => 'salah',
-                        ]);
-                        $cekWaInserts = [];
-                        $deadPhones = [];
-                    }
-                }
+            if (empty($cleanNumber) || !$normPhone['is_valid']) {
+                $invalidCount++;
+                continue;
             }
 
-            if (!empty($cekWaInserts)) {
-                RawCekWa::insert($cekWaInserts);
-                MasterNomor::whereIn('no_hp', array_keys($deadPhones))->update([
+            $isDead = (
+                str_contains($rawStatus, 'mati') ||
+                str_contains($rawStatus, 'inact') ||
+                str_contains($rawStatus, 'invalid') ||
+                str_contains($rawStatus, 'bukan') ||
+                str_contains($rawStatus, 'not') ||
+                str_contains($rawStatus, 'fail') ||
+                $rawStatus === '0' ||
+                $rawStatus === 'false'
+            );
+
+            if (!$isDead) {
+                $activeCount++;
+                continue;
+            }
+
+            $deadNumbersMarked++;
+            if (isset($knownPhonesMap[$cleanNumber])) {
+                $knownDeadCount++;
+            } else {
+                $unknownDeadCount++;
+            }
+
+            if (!$dryRun) {
+                $cekWaInserts[] = [
+                    'no_hp'       => $cleanNumber,
+                    'is_wa_aktif' => false,
+                    'tgl_cek'     => $todayStr,
+                    'catatan'     => $catatan,
+                    'batch_tarik' => $batchLabel,
+                    'created_at'  => $nowStr,
+                    'updated_at'  => $nowStr,
+                ];
+                $deadPhones[$cleanNumber] = true;
+            }
+        }
+
+        if ($dryRun) {
+            return [
+                'status'             => 'PREVIEW',
+                'batch_label'        => $batchLabel,
+                'total_rows'         => count($rows),
+                'dead_total'         => $deadNumbersMarked,
+                'known_dead_count'   => $knownDeadCount,
+                'unknown_dead_count' => $unknownDeadCount,
+                'active_count'       => $activeCount,
+                'invalid_count'      => $invalidCount,
+            ];
+        }
+
+        DB::beginTransaction();
+        try {
+            foreach (array_chunk($cekWaInserts, 500) as $chunk) {
+                RawCekWa::insert($chunk);
+            }
+            foreach (array_chunk(array_keys($deadPhones), 500) as $phoneChunk) {
+                MasterNomor::whereIn('no_hp', $phoneChunk)->update([
                     'wa_aktif'     => false,
                     'status_nomor' => 'salah',
                 ]);
@@ -1710,8 +1888,11 @@ class HarpaDataEngineService
 
             return [
                 'status'              => 'SUCCESS',
-                'message'             => "Berhasil memproses hasil WBS Pro: {$deadNumbersMarked} nomor mati berhasil dicatat dan dinonaktifkan dari daftar kirim.",
+                'message'             => "Berhasil menyimpan {$deadNumbersMarked} nomor mati ({$knownDeadCount} langsung menonaktifkan nomor dikenal di master_nomor, {$unknownDeadCount} belum dikenal dicatat di raw_cek_wa dan otomatis berlaku jika masuk nanti; {$invalidCount} format tidak valid dilewati).",
                 'dead_numbers_marked' => $deadNumbersMarked,
+                'known_dead_count'    => $knownDeadCount,
+                'unknown_dead_count'  => $unknownDeadCount,
+                'invalid_count'       => $invalidCount,
                 'batch_label'         => $batchLabel,
             ];
         } catch (\Throwable $e) {
@@ -1719,7 +1900,7 @@ class HarpaDataEngineService
             Log::error("Gagal proses WBS Pro: " . $e->getMessage());
             return [
                 'status'  => 'ERROR',
-                'message' => 'Gagal memproses hasil WBS Pro: ' . $e->getMessage(),
+                'message' => 'Terjadi kendala saat menyimpan hasil WBS Pro.',
             ];
         }
     }
@@ -1937,32 +2118,252 @@ class HarpaDataEngineService
      */
 
     /**
-     * 1. KIRIM_JUMAT: segmen AKTIF Donatur + PANTAU Data Belum Cukup, nomor wa_aktif = 1.
+     * Hitung jumlah hari Jumat yang sudah berlalu sejak tanggal tertentu hingga tanggal acuan.
      */
-    public function getKirimJumatList(): array
+    public function countFridaysSince(Carbon $startDate, ?Carbon $refDate = null): int
     {
-        $aktif = $this->getRekapSegments('AKTIF Donatur');
-        $pantau = $this->getRekapSegments('PANTAU Data Belum Cukup');
-        $merged = array_merge($aktif, $pantau);
-        return array_values(array_filter($merged, fn($item) => $item['wa_aktif'] === true));
+        $ref = ($refDate ?: now())->copy()->startOfDay();
+        $cursor = $startDate->copy()->startOfDay()->addDay();
+        if ($cursor->gt($ref)) {
+            return 0;
+        }
+        $count = 0;
+        while ($cursor->lte($ref)) {
+            if ($cursor->isFriday()) {
+                $count++;
+            }
+            $cursor->addDay();
+        }
+        return $count;
     }
 
     /**
-     * 2. KIRIM_PAYDAY: segmen AKTIF Pembaca saja (bukan PANTAU, bukan yang masih masa uji perkenalan), nomor wa_aktif = 1.
+     * Parse pola rotasi tanggal payday dari Pengaturan Ambang (contoh: "5->1,2->3,3->4,4->5,baru->2").
      */
-    public function getKirimPaydayList(): array
+    public function parsePaydayRotationMap(): array
     {
-        $graceDays = (int) HarpaSetting::get('perkenalan_grace_days', 28);
-        $thresholdDate = now()->subDays($graceDays)->toDateString();
-        $inGracePhones = array_flip(
-            RefPerkenalanTerkirim::where('tgl_dikirim', '>=', $thresholdDate)->pluck('no_hp')->all()
-        );
+        $raw = (string) HarpaSetting::get('payday_rotation_map', '5->1,2->3,3->4,4->5,baru->2');
+        $map = [];
+        foreach (explode(',', $raw) as $pair) {
+            $parts = preg_split('/->|=>|:/', trim($pair));
+            if (count($parts) === 2) {
+                $from = strtolower(trim($parts[0]));
+                $to = (int) trim($parts[1]);
+                if ($to >= 1 && $to <= 5) {
+                    $map[$from] = $to;
+                }
+            }
+        }
+        return $map ?: ['5' => 1, '2' => 3, '3' => 4, '4' => 5, 'baru' => 2];
+    }
+
+    /**
+     * Parse daftar campaign_id blast payday dari Pengaturan Ambang.
+     */
+    public function getPaydayCampaignIds(): array
+    {
+        $raw = trim((string) HarpaSetting::get('payday_campaign_ids', ''));
+        if ($raw === '') {
+            return [];
+        }
+        return array_values(array_filter(array_map('intval', preg_split('/[\s,;]+/', $raw))));
+    }
+
+    /**
+     * Cek apakah ada pemeriksa wajib DIAGNOSA yang gagal (mengunci Daftar Kirim).
+     */
+    public function isDiagnosaLocked(): bool
+    {
+        $diag = $this->getDiagnosaBlast();
+        foreach (['check_1_total_match', 'check_2_unique_numbers', 'check_3_status_sum', 'check_4_no_lainnya', 'check_5_prefix_62'] as $k) {
+            if (isset($diag[$k]) && empty($diag[$k]['passed'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 1. KIRIM_JUMAT (Aturan 30 Nov):
+     *    AKTIF Donatur (kecuali donatur payday terkunci) + kelompok masa uji (4 Jumat) + PANTAU, nomor wa_aktif = 1.
+     */
+    public function getKirimJumatList(): array
+    {
+        $paydayCampaignIds = $this->getPaydayCampaignIds();
+        $aktif = $this->getRekapSegments('AKTIF Donatur');
+        $pantau = $this->getRekapSegments('PANTAU Data Belum Cukup');
+        $masaUji = $this->getKirimJumatBaruList();
+
+        $byPhone = [];
+        foreach (array_merge($aktif, $pantau) as $item) {
+            if ($item['wa_aktif'] !== true) {
+                continue;
+            }
+            // Donatur payday yang hanya berdonasi ke kampanye blast payday tetap di jalur Payday, tidak naik ke Jumat
+            if ($item['segmen'] === 'AKTIF Donatur' && !empty($paydayCampaignIds) && $this->isLockedPaydayDonor($item['no_hp'], $item['donatur_id'], $paydayCampaignIds)) {
+                continue;
+            }
+            $byPhone[$item['no_hp']] = $item;
+        }
+
+        // Gabungkan kelompok masa uji 4 Jumat ke Daftar Jumat (tanpa duplikasi nomor)
+        foreach ($masaUji as $u) {
+            $phone = $u['no_hp'];
+            if (!isset($byPhone[$phone])) {
+                $byPhone[$phone] = [
+                    'no_hp'               => $phone,
+                    'donatur_id'          => $u['donatur_id'],
+                    'nama'                => $u['nama_lengkap'],
+                    'segmen'              => 'MASA UJI (4 JUMAT)',
+                    'jadwal'              => 'BLAST JUMAT (MASA UJI)',
+                    'alasan'              => $u['catatan'],
+                    'total_donasi'        => 0,
+                    'read_terakhir'       => null,
+                    'wa_aktif'            => true,
+                    'sumber'              => $u['sumber'] ?? '',
+                    'bulan_donasi'        => $u['bulan_donasi'] ?? '',
+                ];
+            }
+        }
+
+        return array_values($byPhone);
+    }
+
+    /**
+     * Cek apakah donatur termasuk "donatur payday" (donasinya ke kampanye blast payday dan belum donasi ke Jumat setelahnya).
+     */
+    protected function isLockedPaydayDonor(string $phone, ?string $donaturId, array $paydayCampaignIds): bool
+    {
+        if (empty($paydayCampaignIds)) {
+            return false;
+        }
+
+        $txQuery = TransaksiDonasi::where('status_bayar', 'success')
+            ->where(function ($q) {
+                $q->where('sumber_data', 'WA')->orWhere('channel_donasi', 'wa');
+            })
+            ->where(function ($q) use ($phone, $donaturId) {
+                if ($donaturId && $this->isRealDonaturId($donaturId)) {
+                    $q->where('donatur_id', $donaturId)->orWhere('no_hp_input', $phone);
+                } else {
+                    $q->where('no_hp_input', $phone);
+                }
+            })
+            ->orderBy('tanggal', 'desc')
+            ->get(['campaign_id', 'tanggal']);
+
+        if ($txQuery->isEmpty()) {
+            return false;
+        }
+
+        $latest = $txQuery->first();
+        return $latest->campaign_id && in_array((int) $latest->campaign_id, $paydayCampaignIds, true);
+    }
+
+    /**
+     * 2. KIRIM_PAYDAY (Aturan 30 Nov):
+     *    AKTIF Pembaca (tidak sedang masa uji 4 Jumat, belum melewati 5 putaran) + donatur payday terkunci.
+     *    Dibagi per tanggal 1-5; di luar tanggal 1-5 tidak ada daftar payday kecuali tanggal 1-5 dipilih.
+     */
+    public function getKirimPaydayList(?string $batchDate = null, ?int $paydayDayFilter = null): array
+    {
+        $startDay = (int) HarpaSetting::get('payday_start_day', 1);
+        $endDay = (int) HarpaSetting::get('payday_end_day', 5);
+        $maxRounds = (int) HarpaSetting::get('payday_max_rounds', 5);
+        $masaUjiJumat = (int) HarpaSetting::get('masa_uji_jumat', 4);
+        $rotationMap = $this->parsePaydayRotationMap();
+        $paydayCampaignIds = $this->getPaydayCampaignIds();
+
+        $activeDay = $paydayDayFilter;
+        if ($activeDay === null && $batchDate) {
+            try {
+                $dayNum = (int) Carbon::parse($batchDate)->day;
+                if ($dayNum < $startDay || $dayNum > $endDay) {
+                    // Di luar tanggal 1-5 tidak ada daftar payday
+                    return [];
+                }
+                $activeDay = $dayNum;
+            } catch (\Throwable $e) {
+                $activeDay = null;
+            }
+        }
+
+        // Nomor yang masih dalam masa uji 4 Jumat tidak boleh ikut Payday
+        $inGracePhones = [];
+        foreach (RefPerkenalanTerkirim::all(['no_hp', 'tgl_dikirim']) as $intro) {
+            if ($intro->tgl_dikirim && $this->countFridaysSince(Carbon::parse($intro->tgl_dikirim)) < $masaUjiJumat) {
+                $inGracePhones[$intro->no_hp] = true;
+            }
+        }
 
         $pembaca = $this->getRekapSegments('AKTIF Pembaca');
-        return array_values(array_filter(
-            $pembaca,
-            fn($item) => $item['wa_aktif'] === true && !isset($inGracePhones[$item['no_hp']])
-        ));
+        $aktif = !empty($paydayCampaignIds) ? $this->getRekapSegments('AKTIF Donatur') : [];
+
+        // Preload master_nomor (untuk payday_day/payday_round) & transaksi terakhir (untuk sumber & bulan_donasi)
+        $candidates = [];
+        foreach ($pembaca as $item) {
+            if ($item['wa_aktif'] === true && !isset($inGracePhones[$item['no_hp']])) {
+                $candidates[$item['no_hp']] = $item;
+            }
+        }
+        foreach ($aktif as $item) {
+            if ($item['wa_aktif'] === true && $this->isLockedPaydayDonor($item['no_hp'], $item['donatur_id'], $paydayCampaignIds)) {
+                $item['is_payday_donor'] = true;
+                $candidates[$item['no_hp']] = $item;
+            }
+        }
+
+        if (empty($candidates)) {
+            return [];
+        }
+
+        $phones = array_keys($candidates);
+        $masterMap = MasterNomor::whereIn('no_hp', $phones)->get()->keyBy('no_hp');
+        $latestTxByPhone = [];
+        foreach (TransaksiDonasi::whereIn('no_hp_input', $phones)
+            ->orderBy('tanggal', 'desc')
+            ->get(['no_hp_input', 'sumber_data', 'tanggal']) as $tx) {
+            if (!isset($latestTxByPhone[$tx->no_hp_input])) {
+                $latestTxByPhone[$tx->no_hp_input] = $tx;
+            }
+        }
+
+        $results = [];
+        foreach ($candidates as $phone => $item) {
+            $master = $masterMap->get($phone);
+            $round = (int) ($master?->payday_round ?? 0);
+            $isPaydayDonor = !empty($item['is_payday_donor']) || (bool) ($master?->payday_locked ?? false);
+
+            // Pembaca yang belum donasi berhenti setelah N putaran (bawaan 5 putaran)
+            if (!$isPaydayDonor && $round >= $maxRounds) {
+                continue;
+            }
+
+            // Tentukan tanggal kirim (1-5): donatur payday dikunci; pembaca dirotasi sesuai pola bulanan
+            $prevDay = $master?->payday_day ? (int) $master->payday_day : null;
+            if ($isPaydayDonor && $prevDay >= $startDay && $prevDay <= $endDay) {
+                $assignedDay = $prevDay;
+            } elseif ($prevDay && isset($rotationMap[(string) $prevDay])) {
+                $assignedDay = (int) $rotationMap[(string) $prevDay];
+            } else {
+                $assignedDay = (int) ($rotationMap['baru'] ?? ((crc32($phone) % max(1, ($endDay - $startDay + 1))) + $startDay));
+            }
+            $assignedDay = max($startDay, min($endDay, $assignedDay));
+
+            if ($activeDay !== null && $assignedDay !== $activeDay) {
+                continue;
+            }
+
+            $lastTx = $latestTxByPhone[$phone] ?? null;
+            $item['tanggal_kirim'] = $assignedDay;
+            $item['sumber'] = $lastTx?->sumber_data ?: 'EVERPRO';
+            $item['bulan_donasi'] = $lastTx?->tanggal ? Carbon::parse($lastTx->tanggal)->format('Y-m') : ($item['tgl_donasi_terakhir'] ? Carbon::parse($item['tgl_donasi_terakhir'])->format('Y-m') : '-');
+            $item['jadwal'] = "BLAST PAYDAY (TGL {$assignedDay})";
+
+            $results[] = $item;
+        }
+
+        return $results;
     }
 
     /**
@@ -2029,41 +2430,43 @@ class HarpaDataEngineService
     }
 
     /**
-     * 4. KIRIM_JUMAT_BARU: Nomor yang dikenalkan dalam 28 hari terakhir, belum ada di KIRIM_JUMAT.
+     * 4. KIRIM_JUMAT_BARU: Nomor yang sedang dalam masa uji 4 Jumat setelah perkenalan (aturan 30 Nov).
      */
     public function getKirimJumatBaruList(): array
     {
-        $graceDays = (int) HarpaSetting::get('perkenalan_grace_days', 28);
-        $thresholdDate = now()->subDays($graceDays)->toDateString();
-
-        $introduced = RefPerkenalanTerkirim::where('tgl_dikirim', '>=', $thresholdDate)->get();
-        $jumatListPhones = array_column($this->getKirimJumatList(), 'no_hp');
-        $paydayListPhones = array_column($this->getKirimPaydayList(), 'no_hp');
-        $excludedPhoneMap = array_flip(array_merge($jumatListPhones, $paydayListPhones));
+        $masaUjiJumat = (int) HarpaSetting::get('masa_uji_jumat', 4);
+        $introduced = RefPerkenalanTerkirim::orderBy('tgl_dikirim', 'desc')->get();
+        $aktifPhones = array_flip(array_column($this->getRekapSegments('AKTIF Donatur'), 'no_hp'));
 
         $results = [];
         foreach ($introduced as $intro) {
             $phone = $intro->no_hp;
+            if (isset($aktifPhones[$phone]) || !$intro->tgl_dikirim) {
+                continue;
+            }
 
-            // Satu nomor hanya boleh ada di satu daftar kirim
-            if (isset($excludedPhoneMap[$phone])) {
+            $fridaysPassed = $this->countFridaysSince(Carbon::parse($intro->tgl_dikirim));
+            if ($fridaysPassed >= $masaUjiJumat) {
                 continue;
             }
 
             $master = MasterNomor::with('donatur')->find($phone);
             if ($master && !$master->wa_aktif) {
-                continue; // Jangan masukkan nomor mati
+                continue;
             }
 
-            $daysAgo = Carbon::parse($intro->tgl_dikirim)->diffInDays(now());
+            $lastTx = TransaksiDonasi::where('no_hp_input', $phone)->orderBy('tanggal', 'desc')->first(['sumber_data', 'tanggal']);
+            $sisaJumat = max(1, $masaUjiJumat - $fridaysPassed);
             $results[] = [
-                'no_hp'         => $phone,
-                'donatur_id'    => $master?->donatur_id ?: 'DNR-BARU',
-                'nama_lengkap'  => $master?->donatur?->nama_lengkap ?: 'Donatur Baru',
-                'tgl_dikenalkan'=> $intro->tgl_dikirim,
-                'sisa_hari_baru'=> max(0, $graceDays - $daysAgo),
-                'catatan'       => "Dikenalkan {$daysAgo} hari lalu ({$intro->catatan})",
-                'catatan_crm'   => '',
+                'no_hp'          => $phone,
+                'donatur_id'     => $master?->donatur_id ?: 'DNR-BARU',
+                'nama_lengkap'   => $master?->donatur?->nama_lengkap ?: 'Donatur Baru',
+                'tgl_dikenalkan' => $intro->tgl_dikirim,
+                'sisa_hari_baru' => $sisaJumat,
+                'sumber'         => $lastTx?->sumber_data ?: 'WEB',
+                'bulan_donasi'   => $lastTx?->tanggal ? Carbon::parse($lastTx->tanggal)->format('Y-m') : '-',
+                'catatan'        => "Masa uji {$fridaysPassed}/{$masaUjiJumat} Jumat (sisa {$sisaJumat} Jumat)",
+                'catatan_crm'    => '',
             ];
         }
 

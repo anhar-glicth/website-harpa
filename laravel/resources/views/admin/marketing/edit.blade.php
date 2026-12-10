@@ -312,14 +312,26 @@
                         </div>
                     </div>
 
-                    <!-- Baris 5: Status, Keputusan Manual & Catatan -->
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- Baris 5: Tahap Progres, Status, Keputusan Manual & Catatan -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
-                                Status Iklan <span class="text-rose-500">*</span>
+                            <label for="mkt_edit_stage" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                                Tahap Progres Digital Campaign <span class="text-rose-700">*</span>
                             </label>
-                            <select name="status" required
-                                    class="w-full text-xs font-bold text-slate-800 rounded-xl border-slate-200 focus:ring-primary-500 focus:border-primary-500 py-3">
+                            <select id="mkt_edit_stage" name="campaign_stage" required
+                                    class="w-full min-h-[44px] text-xs font-bold text-slate-800 rounded-xl border-slate-300 focus:ring-primary-600 focus:border-primary-600 py-2.5">
+                                @foreach(\App\Models\MarketingAdsData::STAGES as $stKey => $stLabel)
+                                    <option value="{{ $stKey }}" {{ old('campaign_stage', $ad->campaign_stage ?: 'tayang') === $stKey ? 'selected' : '' }}>{{ $stLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label for="mkt_edit_status" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                                Status Iklan <span class="text-rose-700">*</span>
+                            </label>
+                            <select id="mkt_edit_status" name="status" required
+                                    class="w-full min-h-[44px] text-xs font-bold text-slate-800 rounded-xl border-slate-300 focus:ring-primary-600 focus:border-primary-600 py-2.5">
                                 <option value="ACTIVE" {{ old('status', $ad->status) === 'ACTIVE' ? 'selected' : '' }}>ACTIVE (Sedang Berjalan)</option>
                                 <option value="PAUSED" {{ old('status', $ad->status) === 'PAUSED' ? 'selected' : '' }}>PAUSED (Dijeda Sementara)</option>
                                 <option value="ARCHIVED" {{ old('status', $ad->status) === 'ARCHIVED' ? 'selected' : '' }}>ARCHIVED (Diarsipkan / Selesai)</option>
@@ -327,14 +339,14 @@
                         </div>
 
                         <div>
-                            <label class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                            <label for="mkt_edit_decision" class="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
                                 Keputusan Strategis
                             </label>
-                            <select name="decision" x-model="decisionManual"
-                                    class="w-full text-xs font-bold text-slate-800 rounded-xl border-slate-200 focus:ring-primary-500 focus:border-primary-500 py-3">
+                            <select id="mkt_edit_decision" name="decision" x-model="decisionManual"
+                                    class="w-full min-h-[44px] text-xs font-bold text-slate-800 rounded-xl border-slate-300 focus:ring-primary-600 focus:border-primary-600 py-2.5">
                                 <option value="AUTO">AUTO (Dihitung Otomatis oleh Sistem)</option>
                                 <option value="SCALE" {{ old('decision', $ad->decision) === 'SCALE' ? 'selected' : '' }}>SCALE (Naikkan Anggaran)</option>
-                                <option value="MAINTAIN" {{ old('decision', $ad->decision) === 'MAINTAIN' ? 'selected' : '' }}>MAINTAIN (Pertahankan & Optimasi)</option>
+                                <option value="MAINTAIN" {{ old('decision', $ad->decision) === 'MAINTAIN' ? 'selected' : '' }}>MAINTAIN (Pertahankan &amp; Optimasi)</option>
                                 <option value="STOP" {{ old('decision', $ad->decision) === 'STOP' ? 'selected' : '' }}>STOP (Matikan Iklan / Ganti Materi)</option>
                             </select>
                         </div>

@@ -696,6 +696,107 @@ class AdminController extends Controller
             ];
         })->sortByDesc('total_amount')->values();
 
+        // 5. Titik Lokasi untuk Peta Interaktif Penyaluran
+        $regionCoords = [
+            'gaza'                 => [31.5017, 34.4668],
+            'palestina'            => [31.9522, 35.2332],
+            'palestine'            => [31.9522, 35.2332],
+            'mataram'              => [-8.5833, 116.1167],
+            'lombok barat'         => [-8.6939, 116.1186],
+            'lombok tengah'        => [-8.7050, 116.2719],
+            'lombok timur'         => [-8.5322, 116.5333],
+            'lombok utara'         => [-8.3521, 116.1544],
+            'lombok'               => [-8.5833, 116.1167],
+            'sumbawa'              => [-8.4932, 117.4203],
+            'bima'                 => [-8.4606, 118.7267],
+            'dompu'                => [-8.5364, 118.4633],
+            'nusa tenggara barat'  => [-8.5833, 116.1167],
+            'ntb'                  => [-8.5833, 116.1167],
+            'ende'                 => [-8.8432, 121.6623],
+            'kupang'               => [-10.1772, 123.6070],
+            'nusa tenggara timur'  => [-8.6574, 121.0794],
+            'ntt'                  => [-8.6574, 121.0794],
+            'bali'                 => [-8.4095, 115.1889],
+            'denpasar'             => [-8.6705, 115.2126],
+            'jakarta'              => [-6.2088, 106.8456],
+            'dki jakarta'          => [-6.2088, 106.8456],
+            'bandung'              => [-6.9175, 107.6191],
+            'jawa barat'           => [-6.9175, 107.6191],
+            'semarang'             => [-6.9667, 110.4167],
+            'jawa tengah'          => [-7.1510, 110.1403],
+            'yogyakarta'           => [-7.7956, 110.3695],
+            'surabaya'             => [-7.2575, 112.7521],
+            'jawa timur'           => [-7.5361, 112.2384],
+            'banten'               => [-6.4058, 106.0640],
+            'makassar'             => [-5.1477, 119.4327],
+            'sulawesi selatan'     => [-5.1477, 119.4327],
+            'sulawesi tengah'      => [-1.4300, 121.4456],
+            'sulawesi utara'       => [1.4748, 124.8421],
+            'kalimantan timur'     => [-0.5022, 117.1536],
+            'kalimantan selatan'   => [-3.3194, 114.5908],
+            'kalimantan barat'     => [-0.0263, 109.3425],
+            'sumatera utara'       => [3.5952, 98.6722],
+            'medan'                => [3.5952, 98.6722],
+            'sumatera barat'       => [-0.9471, 100.4172],
+            'sumatera selatan'     => [-2.9761, 104.7754],
+            'aceh'                 => [5.5483, 95.3238],
+            'riau'                 => [0.5071, 101.4478],
+            'lampung'              => [-5.4292, 105.2610],
+            'maluku'               => [-3.6954, 128.1814],
+            'papua'                => [-2.5337, 140.7181],
+        ];
+
+        $mapBuckets = [];
+        foreach ($distributionRecords as $item) {
+            $lat = is_numeric($item->latitude) ? (float) $item->latitude : null;
+            $lng = is_numeric($item->longitude) ? (float) $item->longitude : null;
+            $isExact = ($lat !== null && $lng !== null && ($lat != 0.0 || $lng != 0.0));
+
+            if (!$isExact) {
+                $haystack = strtolower(trim(($item->city ?? '') . ' ' . ($item->province ?? '') . ' ' . ($item->location_name ?? '')));
+                foreach ($regionCoords as $keyword => $coords) {
+                    if ($haystack !== '' && str_contains($haystack, $keyword)) {
+                        $lat = $coords[0];
+                        $lng = $coords[1];
+                        break;
+                    }
+                }
+            }
+
+            if ($lat === null || $lng === null) {
+                continue;
+            }
+
+            $locLabel = trim(collect([$item->location_name, $item->city, $item->province])->filter()->unique()->implode(', '));
+            if ($locLabel === '') {
+                $locLabel = 'Lokasi Penyaluran';
+            }
+            $bucketKey = round($lat, 4) . ',' . round($lng, 4);
+            $progTitle = $item->program->name ?? ($item->campaign->title ?? ($item->title ?: 'Program Penyaluran'));
+
+            if (!isset($mapBuckets[$bucketKey])) {
+                $mapBuckets[$bucketKey] = [
+                    'lat'          => $lat,
+                    'lng'          => $lng,
+                    'location'     => $locLabel,
+                    'exact'        => $isExact,
+                    'count'        => 0,
+                    'total_amount' => 0.0,
+                    'total_pm'     => 0,
+                    'programs'     => [],
+                    'latest_date'  => $item->distribution_date ? $item->distribution_date->format('d/m/Y') : '-',
+                ];
+            }
+
+            $mapBuckets[$bucketKey]['count']++;
+            $mapBuckets[$bucketKey]['total_amount'] += (float) $item->amount;
+            $mapBuckets[$bucketKey]['total_pm'] += (int) $item->pm_count;
+            if (!in_array($progTitle, $mapBuckets[$bucketKey]['programs'], true) && count($mapBuckets[$bucketKey]['programs']) < 4) {
+                $mapBuckets[$bucketKey]['programs'][] = $progTitle;
+            }
+        }
+        $mapPoints = array_values($mapBuckets);
+
         // Filter Dropdown Lists
         $programGroups = ProgramGroup::all();
         $programs      = Program::where('status', 'Aktif')->orderBy('name')->get();
@@ -713,6 +814,7 @@ class AdminController extends Controller
             'sumPM'              => $sumPM,
             'sumDana'            => $sumDana,
             'denomDana'          => $denomDana,
+            'mapPoints'          => $mapPoints,
 
             'dailyDates'         => $dailyDates,
             'dailyNominalData'   => $dailyNominalData,
@@ -852,7 +954,10 @@ class AdminController extends Controller
             'pm_count'          => 'nullable|numeric|min:0',
             'city'              => 'nullable|string',
             'province'          => 'nullable|string',
-            'status'            => 'nullable|in:Proses,Tersalur',
+            'location_name'     => 'nullable|string|max:255',
+            'latitude'          => 'nullable|numeric|between:-90,90',
+            'longitude'         => 'nullable|numeric|between:-180,180',
+            'status'            => 'nullable|in:Draf,Final,Proses,Tersalur',
         ]);
 
         $data = $request->only([
@@ -870,6 +975,9 @@ class AdminController extends Controller
             'pm_count',
             'city',
             'province',
+            'location_name',
+            'latitude',
+            'longitude',
             'status',
         ]);
         if (empty($data['distribution_code'])) {
@@ -888,7 +996,7 @@ class AdminController extends Controller
             $data['pm_count'] = 1;
         }
         if (empty($data['status'])) {
-            $data['status'] = 'Tersalur';
+            $data['status'] = 'Draf';
         }
 
         Distribution::create($data);
@@ -934,7 +1042,10 @@ class AdminController extends Controller
             'pm_count'          => 'nullable|numeric|min:0',
             'city'              => 'nullable|string',
             'province'          => 'nullable|string',
-            'status'            => 'nullable|in:Proses,Tersalur',
+            'location_name'     => 'nullable|string|max:255',
+            'latitude'          => 'nullable|numeric|between:-90,90',
+            'longitude'         => 'nullable|numeric|between:-180,180',
+            'status'            => 'nullable|in:Draf,Final,Proses,Tersalur',
         ]);
 
         $data = $request->only([
@@ -952,6 +1063,9 @@ class AdminController extends Controller
             'pm_count',
             'city',
             'province',
+            'location_name',
+            'latitude',
+            'longitude',
             'status',
         ]);
         if (empty($data['distribution_code'])) {
@@ -1794,8 +1908,48 @@ class AdminController extends Controller
         return redirect()->back()->with('success', 'Tugas berhasil diberikan kepada petugas.');
     }
 
+    protected function getAttendanceConfig(): array
+    {
+        $site = SiteSetting::first();
+        $lateTime = $site->attendance_late_time ?? '08:00';
+        if (!preg_match('/^\d{2}:\d{2}$/', (string) $lateTime)) {
+            $lateTime = '08:00';
+        }
+
+        return [
+            'late_time'  => $lateTime,
+            'gdrive_url' => $site->attendance_gdrive_url ?? null,
+        ];
+    }
+
+    public function updateAttendanceSettings(Request $request)
+    {
+        if (!Auth::user()->isAdmin()) {
+            return redirect()->back()->with('error', 'Akses ditolak: Hanya Super Admin yang dapat mengubah pengaturan absensi.');
+        }
+
+        $validated = $request->validate([
+            'attendance_late_time'  => 'required|date_format:H:i',
+            'attendance_gdrive_url' => 'nullable|url|max:500',
+        ], [
+            'attendance_late_time.date_format' => 'Format jam batas terlambat harus JJ:MM (contoh: 08:00).',
+            'attendance_gdrive_url.url'        => 'Tautan folder Google Drive harus berupa URL yang valid (https://...).',
+        ]);
+
+        $site = SiteSetting::first() ?? new SiteSetting();
+        $site->attendance_late_time = $validated['attendance_late_time'];
+        $site->attendance_gdrive_url = $validated['attendance_gdrive_url'] ?: null;
+        $site->save();
+
+        return redirect()->back()->with('success', 'Pengaturan jam keterlambatan & tautan Google Drive absensi berhasil disimpan.');
+    }
+
     public function attendanceList(Request $request)
     {
+        $attConfig = $this->getAttendanceConfig();
+        $attendanceLateTime = $attConfig['late_time'];
+        $attendanceGdriveUrl = $attConfig['gdrive_url'];
+
         $query = \App\Models\Attendance::with('user');
 
         if ($request->filled('search')) {
@@ -1826,11 +1980,26 @@ class AdminController extends Controller
             ->forTodayWita()
             ->get();
 
-        return view('admin.attendance', compact('attendances', 'workers', 'todayAttendance'));
+        $todayCheckIns = \App\Models\Attendance::where('type', 'check_in')->forTodayWita()->get();
+        $todayLateCount = $todayCheckIns->filter(fn($a) => $a->isLate($attendanceLateTime))->count();
+        $todayOnTimeCount = $todayCheckIns->count() - $todayLateCount;
+
+        return view('admin.attendance', compact(
+            'attendances',
+            'workers',
+            'todayAttendance',
+            'attendanceLateTime',
+            'attendanceGdriveUrl',
+            'todayLateCount',
+            'todayOnTimeCount'
+        ));
     }
 
     public function exportAttendance(Request $request)
     {
+        $attConfig = $this->getAttendanceConfig();
+        $attendanceLateTime = $attConfig['late_time'];
+
         $query = \App\Models\Attendance::with('user');
 
         if ($request->filled('search')) {
@@ -1864,9 +2033,9 @@ class AdminController extends Controller
             "Expires"             => "0"
         ];
 
-        $callback = function() use($attendances) {
+        $callback = function() use($attendances, $attendanceLateTime) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['ID Absen', 'Nama Pegawai', 'Email Pegawai', 'Tipe Absen', 'Tanggal & Waktu (WITA)', 'Lokasi / Keterangan', 'Koordinat GPS', 'URL Selfie Bukti']);
+            fputcsv($file, ['ID Absen', 'Nama Pegawai', 'Email Pegawai', 'Tipe Absen', 'Status Ketepatan', 'Tanggal & Waktu (WITA)', 'Lokasi / Keterangan', 'Koordinat GPS', 'URL Selfie Bukti']);
 
             foreach ($attendances as $att) {
                 $coords = ($att->latitude && $att->longitude) ? "{$att->latitude}, {$att->longitude}" : "-";
@@ -1875,6 +2044,7 @@ class AdminController extends Controller
                     $att->user->name ?? 'Unknown User',
                     $att->user->email ?? '-',
                     strtoupper(str_replace('_', ' ', $att->type)),
+                    $att->ketepatanLabel($attendanceLateTime),
                     $att->formatWita('Y-m-d H:i:s') . ' WITA',
                     $att->location ?? '-',
                     $coords,
@@ -1889,7 +2059,7 @@ class AdminController extends Controller
 
     public function taskList(Request $request)
     {
-        $query = \App\Models\TodoList::with(['user', 'assigner']);
+        $query = \App\Models\TodoList::with(['user', 'assigner', 'approver']);
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -2080,11 +2250,12 @@ class AdminController extends Controller
         $todo = \App\Models\TodoList::findOrFail($id);
         $user = auth()->user();
 
-        if (!$user->isAdmin() && (int) $todo->user_id !== (int) $user->id) {
+        if (!$user->isAdmin()) {
+            $msg = 'Akses ditolak: Hanya Super Admin yang dapat menghapus item To Do List.';
             if (request()->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Akses ditolak: Hanya pemilik tugas atau Super Admin yang dapat menghapus tugas ini.'], 403);
+                return response()->json(['success' => false, 'message' => $msg], 403);
             }
-            return redirect()->back()->with('error', 'Akses ditolak: Hanya pemilik tugas atau Super Admin yang dapat menghapus tugas ini.');
+            return redirect()->back()->with('error', $msg);
         }
 
         $todo->delete();
@@ -2094,6 +2265,51 @@ class AdminController extends Controller
         }
 
         return redirect()->back()->with('success', 'Tugas berhasil dihapus.');
+    }
+
+    public function approveTask(Request $request, $id)
+    {
+        $user = auth()->user();
+        if (!$user->isAdmin()) {
+            $msg = 'Akses ditolak: Hanya Super Admin yang dapat menyetujui atau menolak item To Do List.';
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            return redirect()->back()->with('error', $msg);
+        }
+
+        $validated = $request->validate([
+            'approval_status' => 'nullable|in:approved,rejected,pending',
+        ]);
+
+        $todo = \App\Models\TodoList::findOrFail($id);
+        $newStatus = $validated['approval_status'] ?? 'approved';
+        $todo->approval_status = $newStatus;
+        if ($newStatus === 'pending') {
+            $todo->approved_by = null;
+            $todo->approved_at = null;
+        } else {
+            $todo->approved_by = $user->id;
+            $todo->approved_at = now();
+        }
+        $todo->save();
+        $todo->load(['user', 'assigner', 'approver']);
+
+        $label = match ($newStatus) {
+            'approved' => 'disetujui oleh Super Admin',
+            'rejected' => 'ditandai perlu revisi oleh Super Admin',
+            default    => 'dikembalikan ke status menunggu persetujuan',
+        };
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Tugas berhasil {$label}.",
+                'todo'    => $todo,
+            ]);
+        }
+
+        return redirect()->back()->with('success', "Tugas berhasil {$label}.");
     }
 
     public function archiveCompletedTasks(Request $request)
@@ -2668,13 +2884,25 @@ class AdminController extends Controller
     public function storeProgram(Request $request)
     {
         $request->validate([
+            'code'             => 'nullable|string|max:40',
             'name'             => 'required|string|max:255',
             'program_group_id' => 'nullable|exists:program_groups,id',
+            'wilayah'          => 'nullable|string|max:120',
+            'jenis_bantuan'    => 'nullable|string|max:120',
+            'jenis_dana'       => 'nullable|string|max:120',
+            'penerima'         => 'nullable|string|max:120',
+            'momen'            => 'nullable|string|max:120',
             'description'      => 'nullable|string|max:500',
             'status'           => 'required|in:Aktif,Non-Aktif',
         ]);
 
-        Program::create($request->only('name', 'program_group_id', 'description', 'status'));
+        $fields = ['name', 'program_group_id', 'description', 'status'];
+        foreach (['code', 'wilayah', 'jenis_bantuan', 'jenis_dana', 'penerima', 'momen'] as $col) {
+            if (\Illuminate\Support\Facades\Schema::hasColumn('programs', $col)) {
+                $fields[] = $col;
+            }
+        }
+        Program::create($request->only($fields));
 
         return redirect()->back()->with('success', 'Program berhasil ditambahkan.');
     }
@@ -2684,13 +2912,25 @@ class AdminController extends Controller
         $program = Program::findOrFail($id);
 
         $request->validate([
+            'code'             => 'nullable|string|max:40',
             'name'             => 'required|string|max:255',
             'program_group_id' => 'nullable|exists:program_groups,id',
+            'wilayah'          => 'nullable|string|max:120',
+            'jenis_bantuan'    => 'nullable|string|max:120',
+            'jenis_dana'       => 'nullable|string|max:120',
+            'penerima'         => 'nullable|string|max:120',
+            'momen'            => 'nullable|string|max:120',
             'description'      => 'nullable|string|max:500',
             'status'           => 'required|in:Aktif,Non-Aktif',
         ]);
 
-        $program->update($request->only('name', 'program_group_id', 'description', 'status'));
+        $fields = ['name', 'program_group_id', 'description', 'status'];
+        foreach (['code', 'wilayah', 'jenis_bantuan', 'jenis_dana', 'penerima', 'momen'] as $col) {
+            if (\Illuminate\Support\Facades\Schema::hasColumn('programs', $col)) {
+                $fields[] = $col;
+            }
+        }
+        $program->update($request->only($fields));
 
         return redirect()->back()->with('success', 'Program berhasil diperbarui.');
     }
