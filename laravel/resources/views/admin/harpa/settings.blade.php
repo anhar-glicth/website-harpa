@@ -214,12 +214,55 @@
             </div>
 
             <div class="flex justify-end pt-2">
-                <button type="submit" class="min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-black text-xs uppercase tracking-widest px-8 py-3.5 rounded-xl shadow-md transition-colors flex items-center gap-2">
+                <button type="submit" class="min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-black text-xs uppercase tracking-widest px-8 py-3.5 rounded-xl shadow-md transition-colors flex items-center gap-2 cursor-pointer">
                     <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
                     Simpan Pengaturan
                 </button>
             </div>
         </form>
+
+        @if(Auth::user()->isAdmin())
+            <div class="bg-white rounded-3xl border border-rose-200 p-6 sm:p-8 shadow-sm space-y-4">
+                <div class="pb-3 border-b border-rose-100 flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center text-lg">
+                        <i class="fa-solid fa-broom" aria-hidden="true"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-montserrat font-black uppercase tracking-wider text-rose-800">4. Pembersihan Data Contoh &amp; Uji Coba (Poin 4)</h2>
+                        <p class="text-xs text-slate-600 font-medium">Menghapus donatur contoh, blast manual, dan batch uji coba 3-9 Des 2026 (IM, WA, Everpro, WBS Pro) serta salinannya tanpa menyentuh akun staf, pengaturan, Master Badge, kampanye, atau program.</p>
+                    </div>
+                </div>
+
+                @if(session('error'))
+                    <div role="alert" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                        {{ session('error') }}
+                    </div>
+                @endif
+
+                <form action="{{ route('admin.harpa.settings.purge_test_data') }}" method="POST"
+                      onsubmit="return confirm('Yakin ingin mengosongkan data contoh dan uji coba sekarang? Tindakan ini tidak dapat dibatalkan.');"
+                      class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                    @csrf
+                    <div>
+                        <label for="purge_scope" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Cakupan Pembersihan</label>
+                        <select id="purge_scope" name="scope" class="w-full min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 cursor-pointer">
+                            <option value="trial_dec9">Data Contoh &amp; Uji Coba (&le; 10 Des 2026)</option>
+                            <option value="all_harpa_transactions">Reset Semua Data Transaksi &amp; Blast Harpa</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="purge_confirm_text" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Ketik: <span class="font-mono text-rose-700">KOSONGKAN DATA UJI</span></label>
+                        <input id="purge_confirm_text" type="text" name="confirm_text" required autocomplete="off" placeholder="KOSONGKAN DATA UJI"
+                               class="w-full min-h-[44px] bg-slate-50 border border-slate-300 focus:border-rose-600 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 outline-none">
+                    </div>
+                    <div>
+                        <button type="submit" class="w-full min-h-[44px] bg-rose-700 hover:bg-rose-800 text-white rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider transition-colors cursor-pointer">
+                            Kosongkan Data Uji
+                        </button>
+                    </div>
+                </form>
+            </div>
+        @endif
     </div>
             </div>
         </div>

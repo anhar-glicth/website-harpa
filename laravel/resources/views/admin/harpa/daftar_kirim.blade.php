@@ -77,6 +77,121 @@
                     </div>
                 @endif
 
+                @if($tab === 'payday')
+                    <!-- IMPOR CATATAN CRM PAYDAY HISTORIS (OKTOBER-NOVEMBER) (Poin 10) -->
+                    <div id="crmNotesImportCard" class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+                        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                            <div>
+                                <h2 class="text-sm font-black uppercase tracking-wider text-[#063f5c] flex items-center gap-2">
+                                    <i class="fa-solid fa-note-sticky text-[#f7ad1a]" aria-hidden="true"></i>
+                                    Unggah Catatan CRM Payday (Oktober-November &amp; Historis)
+                                </h2>
+                                <p class="text-xs text-slate-600 mt-1">Lampirkan catatan CRM dari sheet PAYDAY (misal Oktober-November) ke tracker agar muncul langsung di tabel maupun hasil unduh Excel.</p>
+                            </div>
+                            <a href="{{ route('admin.harpa.template.download', 'crm_notes') }}" class="px-3.5 py-2 min-h-[44px] rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:border-[#063f5c] hover:text-[#063f5c] transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+                                <i class="fa-solid fa-download text-emerald-700" aria-hidden="true"></i> Unduh Template Catatan CRM
+                            </a>
+                        </div>
+
+                        @if(!empty($crmNotesPreview))
+                            <div id="crmNotesPreviewCard" class="rounded-2xl border-2 border-[#063f5c] bg-slate-50 p-4 space-y-3">
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div>
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#063f5c] text-white text-[11px] font-black uppercase tracking-wider">Pratinjau Catatan CRM</span>
+                                        <div class="text-xs font-bold text-slate-900 mt-1">File: {{ $crmNotesPreview['file_name'] ?? 'Catatan' }} (Bulan Default: {{ $crmNotesPreview['default_month'] ?? '-' }})</div>
+                                    </div>
+                                    <div class="flex flex-wrap gap-2 text-xs font-bold">
+                                        <span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800">Total Baris: {{ number_format($crmNotesPreview['total_file'] ?? 0) }}</span>
+                                        <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">Siap Tempel: {{ number_format($crmNotesPreview['valid_count'] ?? 0) }}</span>
+                                        @if(($crmNotesPreview['unknown_count'] ?? 0) > 0)
+                                            <span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900">Nomor Baru/Tak Dikenal: {{ number_format($crmNotesPreview['unknown_count']) }}</span>
+                                        @endif
+                                    </div>
+                                </div>
+
+                                @if(!empty($crmNotesPreview['issues']))
+                                    <div class="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 max-h-28 overflow-y-auto">
+                                        <div class="font-bold">Baris dilewati:</div>
+                                        <ul class="list-disc pl-5">
+                                            @foreach($crmNotesPreview['issues'] as $iss)
+                                                <li>{{ $iss }}</li>
+                                            @endforeach
+                                        </ul>
+                                    </div>
+                                @endif
+
+                                @if(!empty($crmNotesPreview['sample_rows']))
+                                    <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
+                                        <table class="w-full text-left text-xs">
+                                            <thead class="bg-slate-100 text-[11px] font-black uppercase text-slate-700">
+                                                <tr>
+                                                    <th class="py-2 px-3">No HP</th>
+                                                    <th class="py-2 px-3">Tanggal Kirim</th>
+                                                    <th class="py-2 px-3">Status</th>
+                                                    <th class="py-2 px-3">Catatan CRM</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-slate-100">
+                                                @foreach($crmNotesPreview['sample_rows'] as $sr)
+                                                    <tr>
+                                                        <td class="py-1.5 px-3 font-mono font-bold text-slate-900">{{ $sr['no_hp'] }}</td>
+                                                        <td class="py-1.5 px-3 font-mono">{{ $sr['batch_date'] }}</td>
+                                                        <td class="py-1.5 px-3 font-bold">{{ $sr['status'] }}</td>
+                                                        <td class="py-1.5 px-3 text-slate-700">{{ $sr['catatan_crm'] }}</td>
+                                                    </tr>
+                                                @endforeach
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                @endif
+
+                                <div class="flex flex-wrap items-center justify-end gap-2">
+                                    <form action="{{ route('admin.harpa.daftar_kirim.import_crm_notes') }}" method="POST">
+                                        @csrf
+                                        <input type="hidden" name="action" value="cancel">
+                                        <input type="hidden" name="tab" value="payday">
+                                        <input type="hidden" name="batch_date" value="{{ $batchDate }}">
+                                        <button type="submit" class="px-4 py-2 min-h-[44px] rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:bg-slate-100 cursor-pointer">Batalkan</button>
+                                    </form>
+                                    @if(($crmNotesPreview['valid_count'] ?? 0) > 0)
+                                        <form action="{{ route('admin.harpa.daftar_kirim.import_crm_notes') }}" method="POST">
+                                            @csrf
+                                            <input type="hidden" name="action" value="confirm">
+                                            <input type="hidden" name="tab" value="payday">
+                                            <input type="hidden" name="batch_date" value="{{ $batchDate }}">
+                                            <input type="hidden" name="token" value="{{ $crmNotesPreview['token'] }}">
+                                            <button type="submit" class="px-4 py-2 min-h-[44px] rounded-xl bg-[#063f5c] hover:bg-[#052f45] text-white text-xs font-black uppercase tracking-wider cursor-pointer">
+                                                Konfirmasi Simpan ({{ number_format($crmNotesPreview['valid_count']) }} Catatan)
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
+                            </div>
+                        @endif
+
+                        <form action="{{ route('admin.harpa.daftar_kirim.import_crm_notes') }}" method="POST" enctype="multipart/form-data" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                            @csrf
+                            <input type="hidden" name="action" value="preview">
+                            <input type="hidden" name="tab" value="payday">
+                            <input type="hidden" name="batch_date" value="{{ $batchDate }}">
+                            <div class="md:col-span-3 space-y-1">
+                                <label for="crm_notes_default_month" class="block text-xs font-bold text-slate-800">Bulan Default (YYYY-MM)</label>
+                                <input id="crm_notes_default_month" type="month" name="default_month" value="2026-11" class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#063f5c] focus:ring-1 focus:ring-[#063f5c]">
+                            </div>
+                            <div class="md:col-span-6 space-y-1">
+                                <label for="crm_notes_file" class="block text-xs font-bold text-slate-800">File Catatan CRM (CSV / XLSX / XLS)</label>
+                                <input id="crm_notes_file" type="file" name="file" accept=".csv,.txt,.xlsx,.xls" required class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-700 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-800">
+                            </div>
+                            <div class="md:col-span-3">
+                                <button type="submit" class="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#f7ad1a] hover:bg-[#e09c10] text-slate-950 font-black text-xs uppercase tracking-wider transition-colors cursor-pointer inline-flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                                    Pratinjau Catatan CRM
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                @endif
+
                 <!-- LIVE PROGRESS & BATCH TRACKER CARD -->
                 <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-6">
                     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
@@ -352,6 +467,7 @@
                                         <th class="py-3 px-4">Total Donasi</th>
                                         <th class="py-3 px-4">Terakhir Dibaca</th>
                                         <th class="py-3 px-4 min-w-[200px]">Alasan Waterfall</th>
+                                        <th class="py-3 px-4 min-w-[220px]">Catatan CRM</th>
                                     @endif
                                 </tr>
                             </thead>
@@ -471,6 +587,7 @@
                                             <td class="py-3 px-4 font-bold text-emerald-700 text-xs" x-text="formatRupiah(row.total_donasi)"></td>
                                             <td class="py-3 px-4 text-slate-600 text-xs" x-text="row.read_terakhir"></td>
                                             <td class="py-3 px-4 text-slate-700 text-xs leading-snug" x-text="row.alasan"></td>
+                                            <td class="py-3 px-4 text-slate-700 text-xs leading-snug" x-text="row.catatan_crm || '-'"></td>
                                         @endif
                                     </tr>
                                 </template>

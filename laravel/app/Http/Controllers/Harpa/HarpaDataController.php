@@ -117,6 +117,7 @@ class HarpaDataController extends Controller
             'totalNomorAktif'        => $totalNomorAktif,
             'recentTransactions'     => $recentTransactions,
             'existingAliases'        => $existingAliases,
+            'masterPreview'          => session('harpa_master_import_preview'),
         ]);
     }
 
@@ -269,6 +270,80 @@ class HarpaDataController extends Controller
         }
 
         return back()->with('info', 'Tidak ada aksi yang dijalankan.');
+    }
+
+    /**
+     * Poin 8: Impor massal Master Program (PRG), Master Campaign (CMP), & Daftar Alias dengan Pratinjau 2 Langkah.
+     */
+    public function importMasterOrAlias(Request $request)
+    {
+        $action = $request->input('action', 'preview');
+
+        if ($action === 'cancel') {
+            $preview = session('harpa_master_import_preview');
+            if (!empty($preview['cache_key'])) {
+                \Illuminate\Support\Facades\Cache::forget($preview['cache_key']);
+            }
+            session()->forget('harpa_master_import_preview');
+            return redirect()->route('admin.harpa.papan_kerja')->with('info', 'Pratinjau impor master/alias dibatalkan. Tidak ada perubahan yang disimpan.');
+        }
+
+        if ($action === 'confirm') {
+            $request->validate([
+                'token' => 'required|string',
+                'type'  => 'required|in:master_program,master_campaign,ref_campaign_alias',
+            ]);
+
+            $cacheKey = 'harpa_master_preview_' . Auth::id() . '_' . $request->input('token');
+            $rows = \Illuminate\Support\Facades\Cache::get($cacheKey);
+            if (!is_array($rows)) {
+                session()->forget('harpa_master_import_preview');
+                return redirect()->route('admin.harpa.papan_kerja')->with('error', 'Sesi pratinjau telah kedaluwarsa. Silakan unggah ulang file untuk diperiksa.');
+            }
+
+            $res = $this->engine->commitMasterOrAliasImport($request->input('type'), $rows);
+            \Illuminate\Support\Facades\Cache::forget($cacheKey);
+            session()->forget('harpa_master_import_preview');
+
+            $label = match ($request->input('type')) {
+                'master_program'     => 'Master Program (PRG)',
+                'master_campaign'    => 'Master Campaign (CMP)',
+                'ref_campaign_alias' => 'Daftar Alias Campaign',
+            };
+
+            $msg = "{$label}: {$res['saved']} baris berhasil disimpan.";
+            if (($res['applied_tx'] ?? 0) > 0) {
+                $msg .= " {$res['applied_tx']} transaksi tertahan otomatis dipetakan ke campaign tujuannya.";
+            }
+
+            return redirect()->route('admin.harpa.papan_kerja')->with('success', $msg);
+        }
+
+        $request->validate([
+            'master_type' => 'required|in:master_program,master_campaign,ref_campaign_alias',
+            'file'        => 'required|file|mimes:csv,txt,xlsx,xls|max:15360',
+        ]);
+
+        $file = $request->file('file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        $preview = $this->engine->parseMasterOrAliasPreview($request->input('master_type'), $file->getRealPath(), $ext);
+
+        if (($preview['status'] ?? '') === 'ERROR') {
+            return redirect()->route('admin.harpa.papan_kerja')->with('error', $preview['message'] ?? 'Gagal membaca file master/alias.');
+        }
+
+        $token = (string) \Illuminate\Support\Str::uuid();
+        $cacheKey = 'harpa_master_preview_' . Auth::id() . '_' . $token;
+        \Illuminate\Support\Facades\Cache::put($cacheKey, $preview['rows'] ?? [], now()->addHours(2));
+
+        unset($preview['rows']);
+        $preview['token'] = $token;
+        $preview['cache_key'] = $cacheKey;
+        $preview['file_name'] = $file->getClientOriginalName();
+
+        session(['harpa_master_import_preview' => $preview]);
+
+        return redirect()->route('admin.harpa.papan_kerja')->with('info', 'Pratinjau file siap diperiksa. Silakan cek ringkasan sebelum konfirmasi simpan.');
     }
 
     /**
@@ -617,6 +692,10 @@ class HarpaDataController extends Controller
                 ]);
             }
 
+            if ($res['status'] === 'PREVIEW') {
+                return response()->json($res);
+            }
+
             if ($res['status'] === 'STOP' || $res['status'] === 'SIAP') {
                 session(['harpa_pending_import' => $res]);
                 session()->flash('warning', "Proses impor tertahan di Gerbang Berhenti (Papan Kerja): " . ($res['message'] ?? 'Terdapat nomor baru atau judul campaign yang belum dipetakan.'));
@@ -637,6 +716,51 @@ class HarpaDataController extends Controller
                 'message' => 'Gagal membaca atau memeriksa file. Pastikan format file sesuai template.',
             ], 422);
         }
+    }
+
+    /**
+     * Batalkan pratinjau impor donasi (hapus berkas sementara tanpa menyentuh DB).
+     */
+    public function importDonationsCancel(Request $request)
+    {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return response()->json(['status' => 'ERROR', 'message' => 'Akses ditolak.'], 403);
+        }
+
+        $token = (string) $request->input('token', '');
+        $this->engine->cancelDonationImportPreview($token);
+
+        return response()->json([
+            'status'  => 'CANCELLED',
+            'message' => 'Unggahan dibatalkan. Tidak ada data yang disimpan ke database.',
+        ]);
+    }
+
+    /**
+     * Alihkan pratinjau impor donasi ke Papan Kerja untuk pemeriksaan nomor baru/alias.
+     */
+    public function importDonationsToPapanKerja(Request $request)
+    {
+        if (!Auth::user()?->canUploadManageDonorData()) {
+            return response()->json(['status' => 'ERROR', 'message' => 'Akses ditolak.'], 403);
+        }
+
+        $token = (string) $request->input('token', '');
+        $stopSummary = $this->engine->getDonationPreviewStopSummary($token);
+        if (!$stopSummary) {
+            return response()->json([
+                'status'  => 'ERROR',
+                'message' => 'Sesi pratinjau tidak ditemukan atau sudah kedaluwarsa.',
+            ], 404);
+        }
+
+        session(['harpa_pending_import' => $stopSummary]);
+        session()->flash('warning', 'Impor tertahan di Papan Kerja agar nomor baru dan alias campaign dapat diperiksa terlebih dahulu.');
+
+        return response()->json([
+            'status'   => 'REDIRECT',
+            'redirect' => route('admin.harpa.papan_kerja'),
+        ]);
     }
 
     /**
@@ -1169,12 +1293,28 @@ class HarpaDataController extends Controller
         // Ambil status tracking internal CRM (terpisah dari raw_blast agar tidak mengotori waterfall)
         $batchLabel = $tab . '-' . $batchDate;
         $trackerRecords = collect();
+        $historicalNotesMap = [];
         if (\Illuminate\Support\Facades\Schema::hasTable('harpa_daftar_kirim_tracker')) {
             $trackerRecords = DB::table('harpa_daftar_kirim_tracker')
                 ->where('tab', $tab)
                 ->whereDate('batch_date', $batchDate)
                 ->get()
                 ->keyBy('no_hp');
+
+            if ($tab === 'payday') {
+                $histRows = DB::table('harpa_daftar_kirim_tracker')
+                    ->where('tab', 'payday')
+                    ->whereNotNull('catatan_crm')
+                    ->where('catatan_crm', '!=', '')
+                    ->orderByDesc('batch_date')
+                    ->orderByDesc('updated_at')
+                    ->get(['no_hp', 'catatan_crm']);
+                foreach ($histRows as $hr) {
+                    if (!isset($historicalNotesMap[$hr->no_hp])) {
+                        $historicalNotesMap[$hr->no_hp] = $hr->catatan_crm;
+                    }
+                }
+            }
         }
 
         // Riwayat resmi dari ekspor Everpro (hanya untuk tampilan referensi)
@@ -1231,6 +1371,10 @@ class HarpaDataController extends Controller
             }
 
             $row['current_status'] = $status;
+            if (empty($row['catatan_crm']) && isset($historicalNotesMap[$phone])) {
+                $row['catatan'] = $historicalNotesMap[$phone];
+                $row['catatan_crm'] = $historicalNotesMap[$phone];
+            }
 
             if ($status === 'READ') {
                 $stats['read']++;
@@ -1288,22 +1432,24 @@ class HarpaDataController extends Controller
                 'donasi_terakhir' => (string)($r['donasi_terakhir'] ?? ($r['tgl_donasi_terakhir'] ?? '-')),
                 'pic_crm'         => (string)($r['pic_crm'] ?? ''),
                 'catatan'         => (string)($r['catatan'] ?? ($r['catatan_crm'] ?? '')),
+                'catatan_crm'     => (string)($r['catatan_crm'] ?? ($r['catatan'] ?? '')),
             ];
         }
 
         return view('admin.harpa.daftar_kirim', [
-            'active'         => 'harpa_daftar_kirim',
-            'tab'            => $tab,
-            'data'           => $paginator,
-            'clientData'     => $clientData,
-            'bulan'          => $bulan,
-            'sumber'         => $sumber,
-            'batchDate'      => $batchDate,
-            'paydayDay'      => $paydayDay,
-            'batchLabel'     => $batchLabel,
-            'stats'          => $stats,
-            'diagnosaLocked' => $diagnosaLocked,
-            'diagnosaStatus' => $diagnosaStatus,
+            'active'          => 'harpa_daftar_kirim',
+            'tab'             => $tab,
+            'data'            => $paginator,
+            'clientData'      => $clientData,
+            'bulan'           => $bulan,
+            'sumber'          => $sumber,
+            'batchDate'       => $batchDate,
+            'paydayDay'       => $paydayDay,
+            'batchLabel'      => $batchLabel,
+            'stats'           => $stats,
+            'diagnosaLocked'  => $diagnosaLocked,
+            'diagnosaStatus'  => $diagnosaStatus,
+            'crmNotesPreview' => session('harpa_crm_notes_preview'),
         ]);
     }
 
@@ -1449,7 +1595,7 @@ class HarpaDataController extends Controller
             default       => [],
         };
 
-        // Muat catatan CRM per nomor untuk tanggal kirim ini jika tersedia
+        // Muat catatan CRM per nomor untuk tanggal kirim ini jika tersedia (+ fallback historis payday)
         $notesMap = [];
         if (\Illuminate\Support\Facades\Schema::hasTable('harpa_daftar_kirim_tracker')) {
             $notesMap = DB::table('harpa_daftar_kirim_tracker')
@@ -1457,6 +1603,21 @@ class HarpaDataController extends Controller
                 ->whereDate('batch_date', $batchDate)
                 ->pluck('catatan_crm', 'no_hp')
                 ->all();
+
+            if ($type === 'payday') {
+                $histNotes = DB::table('harpa_daftar_kirim_tracker')
+                    ->where('tab', 'payday')
+                    ->whereNotNull('catatan_crm')
+                    ->where('catatan_crm', '!=', '')
+                    ->orderByDesc('batch_date')
+                    ->orderByDesc('updated_at')
+                    ->get(['no_hp', 'catatan_crm']);
+                foreach ($histNotes as $hn) {
+                    if (empty($notesMap[$hn->no_hp])) {
+                        $notesMap[$hn->no_hp] = $hn->catatan_crm;
+                    }
+                }
+            }
         }
 
         if (!class_exists(\Shuchkin\SimpleXLSXGen::class) && file_exists(app_path('Support/SimpleXLSXGen.php'))) {
@@ -1570,15 +1731,89 @@ class HarpaDataController extends Controller
     }
 
     /**
+     * Poin 10: Impor catatan CRM historis Payday (Oktober-November atau bulan lainnya) dengan pratinjau 2 langkah.
+     */
+    public function importCrmNotes(Request $request)
+    {
+        $action = $request->input('action', 'preview');
+        $redirectParams = ['tab' => $request->input('tab', 'payday')];
+        if ($request->filled('batch_date')) {
+            $redirectParams['batch_date'] = $request->input('batch_date');
+        }
+
+        if ($action === 'cancel') {
+            $preview = session('harpa_crm_notes_preview');
+            if (!empty($preview['cache_key'])) {
+                \Illuminate\Support\Facades\Cache::forget($preview['cache_key']);
+            }
+            session()->forget('harpa_crm_notes_preview');
+            return redirect()->route('admin.harpa.daftar_kirim', $redirectParams)->with('info', 'Pratinjau impor catatan CRM dibatalkan.');
+        }
+
+        if ($action === 'confirm') {
+            $request->validate([
+                'token' => 'required|string',
+            ]);
+            $cacheKey = 'harpa_crm_notes_preview_' . Auth::id() . '_' . $request->input('token');
+            $rows = \Illuminate\Support\Facades\Cache::get($cacheKey);
+            if (!is_array($rows)) {
+                session()->forget('harpa_crm_notes_preview');
+                return redirect()->route('admin.harpa.daftar_kirim', $redirectParams)->with('error', 'Sesi pratinjau catatan CRM telah kedaluwarsa. Silakan unggah ulang file.');
+            }
+
+            $saved = $this->engine->commitCrmNotesImport($rows, (int) Auth::id());
+            \Illuminate\Support\Facades\Cache::forget($cacheKey);
+            session()->forget('harpa_crm_notes_preview');
+
+            return redirect()->route('admin.harpa.daftar_kirim', $redirectParams)
+                ->with('success', "{$saved} catatan CRM Payday berhasil disimpan dan akan muncul di tabel maupun ekspor Excel.");
+        }
+
+        $request->validate([
+            'file'          => 'required|file|mimes:csv,txt,xlsx,xls|max:10240',
+            'default_month' => 'nullable|regex:/^\d{4}-\d{2}$/',
+            'tab'           => 'nullable|in:payday,jumat,perkenalan,jumat_baru',
+        ]);
+
+        $file = $request->file('file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        $defaultMonth = (string) $request->input('default_month', '2026-11');
+        $tab = (string) $request->input('tab', 'payday');
+
+        $preview = $this->engine->parseCrmNotesPreview($file->getRealPath(), $defaultMonth, $tab, $ext);
+        if (($preview['status'] ?? '') === 'ERROR') {
+            return redirect()->route('admin.harpa.daftar_kirim', $redirectParams)->with('error', $preview['message'] ?? 'Gagal membaca file catatan CRM.');
+        }
+
+        $token = (string) \Illuminate\Support\Str::uuid();
+        $cacheKey = 'harpa_crm_notes_preview_' . Auth::id() . '_' . $token;
+        \Illuminate\Support\Facades\Cache::put($cacheKey, $preview['rows'] ?? [], now()->addHours(2));
+
+        unset($preview['rows']);
+        $preview['token'] = $token;
+        $preview['cache_key'] = $cacheKey;
+        $preview['file_name'] = $file->getClientOriginalName();
+
+        session(['harpa_crm_notes_preview' => $preview]);
+
+        return redirect()->route('admin.harpa.daftar_kirim', $redirectParams)
+            ->with('info', 'Pratinjau catatan CRM siap diperiksa. Klik Konfirmasi Simpan untuk menempelkan ke Daftar Kirim.');
+    }
+
+    /**
      * Download template format file CSV/Excel untuk Alur Impor Harpa (Alur A, B, E)
      */
     public function downloadTemplate(string $type)
     {
         return match ($type) {
-            'donasi' => $this->downloadDonasiTemplate(),
-            'blast'  => $this->downloadBlastTemplate(),
-            'wbs'    => $this->downloadWbsTemplate(),
-            default  => abort(404, 'Template tidak ditemukan'),
+            'donasi'             => $this->downloadDonasiTemplate(),
+            'blast'              => $this->downloadBlastTemplate(),
+            'wbs'                => $this->downloadWbsTemplate(),
+            'master_program'     => $this->downloadMasterProgramTemplate(),
+            'master_campaign'    => $this->downloadMasterCampaignTemplate(),
+            'ref_campaign_alias' => $this->downloadRefAliasTemplate(),
+            'crm_notes'          => $this->downloadCrmNotesTemplate(),
+            default              => abort(404, 'Template tidak ditemukan'),
         };
     }
 
@@ -1618,6 +1853,81 @@ class HarpaDataController extends Controller
         ]);
     }
 
+    private function downloadMasterProgramTemplate()
+    {
+        $filename = "template_master_program_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['program_id', 'nama_program', 'wilayah', 'jenis_bantuan', 'jenis_dana', 'penerima', 'momen', 'is_aktif']);
+            $sampleRows = [
+                ['PRG001', 'Bantuan Pangan Palestina', 'Palestina', 'Pangan', 'Infaq', 'Pengungsi Gaza', 'Darurat', '1'],
+                ['PRG002', 'Air Bersih & Sanitasi Gaza', 'Palestina', 'Air Bersih', 'Wakaf', 'Keluarga Terdampak', 'Reguler', '1'],
+                ['PRG003', 'Ambulans & Medis Khan Younis', 'Palestina', 'Kesehatan', 'Zakat & Infaq', 'Klinik Darurat', 'Darurat', '1'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadMasterCampaignTemplate()
+    {
+        $filename = "template_master_campaign_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['campaign_id', 'program_id', 'nama_campaign', 'sumber_data', 'target_dana', 'is_aktif', 'is_internal']);
+            $sampleRows = [
+                ['CMP001', 'PRG001', 'Sedekah Subuh Palestina', 'Pangan', '50000000', '1', '0'],
+                ['CMP002', 'PRG002', 'Bantuan Air Bersih Gaza', 'Air Bersih', '100000000', '1', '0'],
+                ['CMP003', 'PRG003', 'Ambulans Darurat Khan Younis', 'Kesehatan', '250000000', '1', '0'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadRefAliasTemplate()
+    {
+        $filename = "template_daftar_alias_campaign_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['teks_asli', 'campaign_id', 'nama_campaign_standar', 'program_id', 'catatan']);
+            $sampleRows = [
+                ['Sedekah Subuh Palestina - Everpro Batch 1', '1', 'Sedekah Subuh Palestina', '1', 'Alias ekspor Everpro'],
+                ['Bantu Air Minum Gaza Utara', '2', 'Bantuan Air Bersih Gaza', '2', 'Alias Form Donasi'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadCrmNotesTemplate()
+    {
+        $filename = "template_catatan_crm_payday_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['no_hp', 'tanggal_kirim', 'status', 'catatan_crm']);
+            $sampleRows = [
+                ['6281234567890', '2026-10-01', 'READ', 'Payday Okt: Sudah dibalas, minta dikirim link zakat'],
+                ['6285712345678', '2026-10-02', 'DELIVERED', 'Payday Okt: Belum merespons, lanjut tanggal 3'],
+                ['6281987654321', '2026-11-01', 'READ', 'Payday Nov: Donatur konfirmasi transfer ulang sore'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     private function downloadBlastTemplate()
     {
         $filename = "template_riwayat_blast_everpro_harpa.csv";
@@ -1649,6 +1959,81 @@ class HarpaDataController extends Controller
         ]);
     }
 
+    private function downloadMasterProgramTemplate()
+    {
+        $filename = "template_master_program_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['program_id', 'nama_program', 'wilayah', 'jenis_bantuan', 'jenis_dana', 'penerima', 'momen', 'is_aktif']);
+            $sampleRows = [
+                ['PRG001', 'Bantuan Pangan Palestina', 'Palestina', 'Pangan', 'Infaq', 'Pengungsi Gaza', 'Darurat', '1'],
+                ['PRG002', 'Air Bersih & Sanitasi Gaza', 'Palestina', 'Air Bersih', 'Wakaf', 'Keluarga Terdampak', 'Reguler', '1'],
+                ['PRG003', 'Ambulans & Medis Khan Younis', 'Palestina', 'Kesehatan', 'Zakat & Infaq', 'Klinik Darurat', 'Darurat', '1'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadMasterCampaignTemplate()
+    {
+        $filename = "template_master_campaign_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['campaign_id', 'program_id', 'nama_campaign', 'sumber_data', 'target_dana', 'is_aktif', 'is_internal']);
+            $sampleRows = [
+                ['CMP001', 'PRG001', 'Sedekah Subuh Palestina', 'Pangan', '50000000', '1', '0'],
+                ['CMP002', 'PRG002', 'Bantuan Air Bersih Gaza', 'Air Bersih', '100000000', '1', '0'],
+                ['CMP003', 'PRG003', 'Ambulans Darurat Khan Younis', 'Kesehatan', '250000000', '1', '0'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadRefAliasTemplate()
+    {
+        $filename = "template_daftar_alias_campaign_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['teks_asli', 'campaign_id', 'nama_campaign_standar', 'program_id', 'catatan']);
+            $sampleRows = [
+                ['Sedekah Subuh Palestina - Everpro Batch 1', '1', 'Sedekah Subuh Palestina', '1', 'Alias ekspor Everpro'],
+                ['Bantu Air Minum Gaza Utara', '2', 'Bantuan Air Bersih Gaza', '2', 'Alias Form Donasi'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadCrmNotesTemplate()
+    {
+        $filename = "template_catatan_crm_payday_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['no_hp', 'tanggal_kirim', 'status', 'catatan_crm']);
+            $sampleRows = [
+                ['6281234567890', '2026-10-01', 'READ', 'Payday Okt: Sudah dibalas, minta dikirim link zakat'],
+                ['6285712345678', '2026-10-02', 'DELIVERED', 'Payday Okt: Belum merespons, lanjut tanggal 3'],
+                ['6281987654321', '2026-11-01', 'READ', 'Payday Nov: Donatur konfirmasi transfer ulang sore'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     private function downloadWbsTemplate()
     {
         $filename = "template_hasil_wbs_pro_harpa.csv";
@@ -1676,6 +2061,81 @@ class HarpaDataController extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    private function downloadMasterProgramTemplate()
+    {
+        $filename = "template_master_program_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['program_id', 'nama_program', 'wilayah', 'jenis_bantuan', 'jenis_dana', 'penerima', 'momen', 'is_aktif']);
+            $sampleRows = [
+                ['PRG001', 'Bantuan Pangan Palestina', 'Palestina', 'Pangan', 'Infaq', 'Pengungsi Gaza', 'Darurat', '1'],
+                ['PRG002', 'Air Bersih & Sanitasi Gaza', 'Palestina', 'Air Bersih', 'Wakaf', 'Keluarga Terdampak', 'Reguler', '1'],
+                ['PRG003', 'Ambulans & Medis Khan Younis', 'Palestina', 'Kesehatan', 'Zakat & Infaq', 'Klinik Darurat', 'Darurat', '1'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadMasterCampaignTemplate()
+    {
+        $filename = "template_master_campaign_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['campaign_id', 'program_id', 'nama_campaign', 'sumber_data', 'target_dana', 'is_aktif', 'is_internal']);
+            $sampleRows = [
+                ['CMP001', 'PRG001', 'Sedekah Subuh Palestina', 'Pangan', '50000000', '1', '0'],
+                ['CMP002', 'PRG002', 'Bantuan Air Bersih Gaza', 'Air Bersih', '100000000', '1', '0'],
+                ['CMP003', 'PRG003', 'Ambulans Darurat Khan Younis', 'Kesehatan', '250000000', '1', '0'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadRefAliasTemplate()
+    {
+        $filename = "template_daftar_alias_campaign_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['teks_asli', 'campaign_id', 'nama_campaign_standar', 'program_id', 'catatan']);
+            $sampleRows = [
+                ['Sedekah Subuh Palestina - Everpro Batch 1', '1', 'Sedekah Subuh Palestina', '1', 'Alias ekspor Everpro'],
+                ['Bantu Air Minum Gaza Utara', '2', 'Bantuan Air Bersih Gaza', '2', 'Alias Form Donasi'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function downloadCrmNotesTemplate()
+    {
+        $filename = "template_catatan_crm_payday_harpa.csv";
+        return response()->streamDownload(function () {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
+            fputcsv($handle, ['no_hp', 'tanggal_kirim', 'status', 'catatan_crm']);
+            $sampleRows = [
+                ['6281234567890', '2026-10-01', 'READ', 'Payday Okt: Sudah dibalas, minta dikirim link zakat'],
+                ['6285712345678', '2026-10-02', 'DELIVERED', 'Payday Okt: Belum merespons, lanjut tanggal 3'],
+                ['6281987654321', '2026-11-01', 'READ', 'Payday Nov: Donatur konfirmasi transfer ulang sore'],
+            ];
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     /**
@@ -1883,7 +2343,7 @@ class HarpaDataController extends Controller
             } elseif ($type === 'tracking_jumat') {
                 $year = $request->query('year', (int)date('Y'));
                 $month = $request->query('month', (int)date('m'));
-                fputcsv($handle, ['donatur_id', 'nama_lengkap', 'bulan', 'J1', 'J2', 'J3', 'J4', 'J5', 'total_bulan', 'jml_blast', 'jml_read', 'status_terakhir', 'catatan_crm']);
+                fputcsv($handle, ['donatur_id', 'nama_lengkap', 'bulan', 'J1', 'J2', 'J3', 'J4', 'J5', 'total_bulan', 'donasi_everpro', 'donasi_organik', 'jml_blast', 'jml_read', 'status_terakhir', 'catatan_crm']);
                 $data = $this->engine->getLaporanTrackingJumat((int)$year, (int)$month, $request->query('search'));
                 foreach ($data['items'] as $row) {
                     fputcsv($handle, [
@@ -1896,6 +2356,8 @@ class HarpaDataController extends Controller
                         $row['j4'],
                         $row['j5'],
                         $row['total_bulan'],
+                        $row['everpro_total'] ?? 0,
+                        $row['organik_total'] ?? 0,
                         $row['jml_blast'],
                         $row['jml_read'],
                         $row['status_terakhir'],
@@ -2162,6 +2624,33 @@ class HarpaDataController extends Controller
         }
 
         return back()->with('success', 'Pengaturan ambang batas Sistem Data Harpa berhasil diperbarui.');
+    }
+
+    /**
+     * Kosongkan data contoh (5.005 donatur + blast manual) & data uji coba 3-9 Des 2026 (Khusus Super Admin, Poin 4).
+     */
+    public function purgeSampleTestData(Request $request)
+    {
+        if (!Auth::user()?->isAdmin()) {
+            return back()->with('error', 'Akses ditolak: Hanya Super Admin yang dapat mengosongkan data uji coba.');
+        }
+
+        $validated = $request->validate([
+            'confirm_text' => 'required|string',
+            'scope'        => 'nullable|in:trial_dec9,all_harpa_transactions',
+        ]);
+
+        if (strtoupper(trim($validated['confirm_text'])) !== 'KOSONGKAN DATA UJI') {
+            return back()->with('error', 'Konfirmasi gagal: Ketik persis "KOSONGKAN DATA UJI" untuk melanjutkan.');
+        }
+
+        $scope = $validated['scope'] ?? 'trial_dec9';
+        try {
+            $res = $this->engine->purgeSampleAndTestData(false, $scope);
+            return back()->with('success', "Pembersihan data uji coba selesai: {$res['transaksi']} transaksi Harpa, {$res['donatur_harpa']} donatur contoh/uji, {$res['raw_blast']} baris blast, {$res['raw_cek_wa']} baris WBS, {$res['web_donations']} salinan web, dan {$res['web_donors']} akun donatur dummy dibersihkan (data master & staf tetap utuh).");
+        } catch (\Throwable $e) {
+            return back()->with('error', 'Terjadi kendala saat membersihkan data uji coba. Silakan periksa log server.');
+        }
     }
 }
 

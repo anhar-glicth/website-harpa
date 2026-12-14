@@ -735,7 +735,13 @@
                                     <td class="py-3.5 px-4 text-slate-600">{{ $donor->email ?: '-' }}</td>
                                     <td class="py-3.5 px-4 text-slate-800">{{ $donor->office ? $donor->office->name : '-' }}</td>
                                     <td class="py-3.5 px-4 text-slate-600">{{ $donor->segment ?: '-' }}</td>
-                                    <td class="py-3.5 px-4 text-slate-600">{{ $donor->donations_count > 0 ? 'Aktif' : 'Baru' }}</td>
+                                    @php
+                                        $donorSuccessFreq = (int) ($donor->success_donations_count ?? $donor->donations_count ?? 0);
+                                        $donorAktifMin = (int) ($thAktifFreq ?? 1);
+                                        $donorLoyalMin = (int) ($thLoyalFreq ?? 3);
+                                        $donorKat = $donorSuccessFreq >= $donorLoyalMin ? 'LOYAL' : ($donorSuccessFreq >= $donorAktifMin ? 'AKTIF' : 'BARU');
+                                    @endphp
+                                    <td class="py-3.5 px-4 text-slate-600">{{ $donorSuccessFreq >= $donorAktifMin ? 'Aktif' : 'Baru' }}</td>
                                     <td class="py-3.5 px-4 whitespace-nowrap">
                                         <span class="inline-block whitespace-nowrap text-amber-800 text-xs font-bold">
                                             {{ $donor->rfm_alltime ?: 'POTENTIAL' }}
@@ -746,7 +752,7 @@
                                             {{ $donor->rfm_alltime ?: 'POTENTIAL' }}
                                         </span>
                                     </td>
-                                    <td class="py-3.5 px-4 text-slate-600">{{ $donor->donations_count > 0 ? 'AKTIF' : 'PASIF' }}</td>
+                                    <td class="py-3.5 px-4 text-slate-700 font-bold">{{ $donorKat }}</td>
                                     <td class="py-3.5 px-4 whitespace-nowrap">
                                         @php
                                             $resolvedBadge = \App\Models\DonorBadge::resolveForStats(

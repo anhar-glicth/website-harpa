@@ -193,11 +193,64 @@
 
                                 <div class="pt-2 flex justify-end">
                                     <button id="harpaImportBtn" type="submit" class="min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-black text-xs uppercase tracking-widest px-8 py-3.5 rounded-xl shadow-md transition-colors flex items-center gap-2 cursor-pointer">
-                                        <i class="fa-solid fa-gears" aria-hidden="true"></i>
-                                        <span id="harpaImportBtnText">Periksa &amp; Masukkan Data</span>
+                                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                                        <span id="harpaImportBtnText">Periksa File (Langkah 1)</span>
                                     </button>
                                 </div>
                             </form>
+                        </div>
+
+                        <!-- LAYAR PERIKSA 2 LANGKAH IMPOR DONASI -->
+                        <div id="harpaPreviewCard" class="hidden bg-white rounded-3xl border border-[#063f5c]/30 p-6 sm:p-8 shadow-sm space-y-5" aria-live="polite">
+                            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                                <div>
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-black uppercase tracking-wider">
+                                        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Layar Periksa (Belum Tersimpan ke Database)
+                                    </span>
+                                    <h2 id="harpaPreviewTitle" class="text-base font-montserrat font-black text-slate-900 mt-2">Ringkasan Pemeriksaan File</h2>
+                                    <p id="harpaPreviewSubtitle" class="text-xs text-slate-600 font-medium mt-0.5"></p>
+                                </div>
+                            </div>
+
+                            <!-- Summary KPI Grid -->
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                                    <span class="text-[11px] font-bold uppercase text-slate-600 block">Siap Masuk</span>
+                                    <span id="pvTotalRows" class="text-lg font-black font-mono text-[#063f5c]">0</span>
+                                    <span class="block text-[11px] text-slate-500">transaksi baru</span>
+                                </div>
+                                <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+                                    <span class="text-[11px] font-bold uppercase text-emerald-800 block">Status Success</span>
+                                    <span id="pvSuccessCount" class="text-lg font-black font-mono text-emerald-800">0</span>
+                                    <span id="pvSuccessNominal" class="block text-[11px] font-bold text-emerald-700">Rp 0</span>
+                                </div>
+                                <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+                                    <span class="text-[11px] font-bold uppercase text-amber-800 block">Status Waiting</span>
+                                    <span id="pvWaitingCount" class="text-lg font-black font-mono text-amber-900">0</span>
+                                    <span id="pvWaitingNominal" class="block text-[11px] font-bold text-amber-800">Rp 0</span>
+                                </div>
+                                <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200">
+                                    <span class="text-[11px] font-bold uppercase text-rose-800 block">TANPA-NOMOR</span>
+                                    <span id="pvTanpaCount" class="text-lg font-black font-mono text-rose-800">0</span>
+                                    <span id="pvTanpaNominal" class="block text-[11px] font-bold text-rose-700">Rp 0</span>
+                                </div>
+                            </div>
+
+                            <!-- Problematic Rows Summary -->
+                            <div id="harpaPreviewIssues" class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs text-slate-700"></div>
+
+                            <!-- Confirmation Action Buttons -->
+                            <div class="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-200">
+                                <button type="button" id="harpaPreviewCancelBtn" class="min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold uppercase tracking-wider cursor-pointer">
+                                    Batalkan (Jangan Simpan)
+                                </button>
+                                <button type="button" id="harpaPreviewPapanBtn" class="hidden min-h-[44px] px-5 py-2.5 rounded-xl bg-[#f7ad1a] hover:bg-amber-500 text-[#063f5c] text-xs font-black uppercase tracking-wider cursor-pointer">
+                                    Kirim ke Papan Kerja (Tahan Nomor Baru)
+                                </button>
+                                <button type="button" id="harpaPreviewConfirmBtn" class="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#063f5c] hover:bg-[#04324a] text-white text-xs font-black uppercase tracking-wider shadow-sm cursor-pointer">
+                                    Simpan Data ke Sistem
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Panduan Format Kolom & Contoh Tabel Donasi -->
@@ -653,10 +706,27 @@ document.addEventListener('DOMContentLoaded', function () {
     const warnText = document.getElementById('harpaImportWarningText');
     const errBox = document.getElementById('harpaImportError');
     const errText = document.getElementById('harpaImportErrorText');
+    const previewCard = document.getElementById('harpaPreviewCard');
+    const previewTitle = document.getElementById('harpaPreviewTitle');
+    const previewSubtitle = document.getElementById('harpaPreviewSubtitle');
+    const previewIssues = document.getElementById('harpaPreviewIssues');
+    const previewCancelBtn = document.getElementById('harpaPreviewCancelBtn');
+    const previewPapanBtn = document.getElementById('harpaPreviewPapanBtn');
+    const previewConfirmBtn = document.getElementById('harpaPreviewConfirmBtn');
+
+    let activePreviewData = null;
 
     function resetSubmitState() {
         btn.disabled = false;
-        btnText.textContent = 'Periksa & Masukkan Data';
+        btnText.textContent = 'Periksa File (Langkah 1)';
+    }
+
+    function fmtRp(val) {
+        return 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+    }
+
+    function escHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
     function showWarning(msg) {
@@ -673,17 +743,146 @@ document.addEventListener('DOMContentLoaded', function () {
         resetSubmitState();
     }
 
+    function renderPreview(d) {
+        activePreviewData = d;
+        progressWrap.classList.add('hidden');
+        previewTitle.textContent = `Pratinjau Impor ${d.source} (Periode ${d.periode})`;
+        previewSubtitle.textContent = `${Number(d.total_rows || 0).toLocaleString('id-ID')} baris siap diproses (${d.total_chunks || 0} batch chunk).`;
+
+        document.getElementById('pvTotalRows').textContent = Number(d.total_rows || 0).toLocaleString('id-ID');
+        document.getElementById('pvSuccessCount').textContent = Number(d.success_count || 0).toLocaleString('id-ID');
+        document.getElementById('pvSuccessNominal').textContent = fmtRp(d.success_nominal || 0);
+        document.getElementById('pvWaitingCount').textContent = Number(d.waiting_count || 0).toLocaleString('id-ID');
+        document.getElementById('pvWaitingNominal').textContent = fmtRp(d.waiting_nominal || 0);
+        document.getElementById('pvTanpaCount').textContent = Number(d.tanpa_nomor_count || 0).toLocaleString('id-ID');
+        document.getElementById('pvTanpaNominal').textContent = fmtRp(d.tanpa_nomor_nominal || 0);
+
+        const lines = [];
+        if (d.duplicate_count > 0) lines.push(`<div class="text-amber-800 font-semibold">&bull; Invoice sudah pernah masuk (otomatis dilewati): <strong>${d.duplicate_count}</strong></div>`);
+        if (d.new_donors_count > 0) lines.push(`<div class="text-[#063f5c] font-semibold">&bull; Nomor valid baru belum terdaftar: <strong>${d.new_donors_count}</strong></div>`);
+        if (d.unmapped_campaigns_count > 0) lines.push(`<div class="text-[#063f5c] font-semibold">&bull; Judul campaign belum dipetakan alias: <strong>${d.unmapped_campaigns_count}</strong> (${escHtml((d.unmapped_campaigns || []).join(', '))})</div>`);
+        if (d.period_mismatch_count > 0) lines.push(`<div class="text-amber-800 font-semibold">&bull; Tanggal di luar periode ${escHtml(d.periode)}: <strong>${d.period_mismatch_count}</strong> baris</div>`);
+        if (d.date_errors_count > 0) lines.push(`<div class="text-rose-700 font-bold">&bull; Format tanggal tidak terbaca (wajib diperbaiki): <strong>${d.date_errors_count}</strong> baris</div>`);
+        if (d.invalid_phone_count > 0) lines.push(`<div class="text-amber-800 font-semibold">&bull; Nomor HP bukan format 62 / kosong (TANPA-NOMOR): <strong>${d.tanpa_nomor_count}</strong> baris (contoh baris ${d.invalid_phone_samples.map(s => '#' + s.row + ' [' + escHtml(s.raw) + ']').slice(0, 5).join(', ')})</div>`);
+        if (d.unusual_nominal_count > 0) lines.push(`<div class="text-rose-700 font-semibold">&bull; Nominal tidak wajar (&lt; Rp 1.000 atau &gt; Rp 500jt): <strong>${d.unusual_nominal_count}</strong> sampel (contoh ${d.unusual_nominal_samples.map(s => 'baris #' + s.row + ': "' + escHtml(s.raw) + '" -> ' + fmtRp(s.parsed)).slice(0, 5).join('; ')})</div>`);
+        if (d.invalid_status_count > 0) lines.push(`<div class="text-amber-800 font-semibold">&bull; Status bayar di luar daftar standar: <strong>${d.invalid_status_count}</strong> sampel (${d.invalid_status_samples.map(s => 'baris #' + s.row + ' "' + escHtml(s.raw) + '"').slice(0, 5).join(', ')})</div>`);
+        if ((d.column_warnings || []).length > 0) lines.push(`<div class="text-slate-700">&bull; Catatan kolom: ${escHtml(d.column_warnings.join(' '))}</div>`);
+        if (lines.length === 0) lines.push('<div class="text-emerald-700 font-semibold">Semua baris bersih dan valid untuk langsung disimpan.</div>');
+
+        previewIssues.innerHTML = lines.join('');
+
+        const needsPapan = (!d.commit_directly && (d.new_donors_count > 0 || d.unmapped_campaigns_count > 0 || d.date_errors_count > 0));
+        if (needsPapan) {
+            previewPapanBtn.classList.remove('hidden');
+        } else {
+            previewPapanBtn.classList.add('hidden');
+        }
+
+        previewConfirmBtn.disabled = (Number(d.total_rows || 0) <= 0 || Number(d.date_errors_count || 0) > 0);
+        previewCard.classList.remove('hidden');
+        previewCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        resetSubmitState();
+    }
+
+    previewCancelBtn.addEventListener('click', async function () {
+        if (!activePreviewData) return;
+        const csrfToken = form.querySelector('input[name="_token"]').value;
+        await fetch("{{ route('admin.harpa.import_donasi.cancel') }}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({ token: activePreviewData.token })
+        });
+        activePreviewData = null;
+        previewCard.classList.add('hidden');
+        resetSubmitState();
+    });
+
+    previewPapanBtn.addEventListener('click', async function () {
+        if (!activePreviewData) return;
+        const csrfToken = form.querySelector('input[name="_token"]').value;
+        previewPapanBtn.disabled = true;
+        const resp = await fetch("{{ route('admin.harpa.import_donasi.to_papan_kerja') }}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({ token: activePreviewData.token })
+        });
+        const data = await resp.json();
+        window.location.href = data.redirect || "{{ route('admin.harpa.papan_kerja') }}";
+    });
+
+    previewConfirmBtn.addEventListener('click', async function () {
+        if (!activePreviewData) return;
+        const csrfToken = form.querySelector('input[name="_token"]').value;
+        const totalChunks = Number(activePreviewData.total_chunks || 1);
+        const totalRows = Number(activePreviewData.total_rows || 0);
+        const token = activePreviewData.token;
+
+        previewConfirmBtn.disabled = true;
+        previewCancelBtn.disabled = true;
+        previewPapanBtn.disabled = true;
+        progressWrap.classList.remove('hidden');
+
+        try {
+            for (let idx = 0; idx < totalChunks; idx++) {
+                const pctStart = Math.round(10 + ((idx / totalChunks) * 85));
+                statusText.textContent = `Menyimpan batch ${idx + 1} dari ${totalChunks} (${totalRows.toLocaleString('id-ID')} total baris)...`;
+                percentText.textContent = pctStart + '%';
+                bar.style.width = pctStart + '%';
+                subText.textContent = 'Data disimpan bertahap per 2.000 baris agar bebas timeout.';
+
+                const chunkResp = await fetch("{{ route('admin.harpa.import_donasi.chunk') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ token: token, chunk_index: idx })
+                });
+
+                const chunkData = await chunkResp.json();
+                if (!chunkResp.ok || chunkData.status === 'ERROR') {
+                    throw new Error(chunkData.message || `Gagal menyimpan batch ${idx + 1}.`);
+                }
+
+                if (chunkData.status === 'ALL_DONE') {
+                    bar.style.width = '100%';
+                    percentText.textContent = '100%';
+                    statusText.textContent = chunkData.message || 'Semua batch berhasil disimpan.';
+                    subText.textContent = 'Memuat ulang halaman...';
+                    window.location.href = chunkData.redirect || "{{ route('admin.harpa.import_donasi') }}";
+                    return;
+                }
+            }
+        } catch (err) {
+            previewConfirmBtn.disabled = false;
+            previewCancelBtn.disabled = false;
+            previewPapanBtn.disabled = false;
+            showError(err.message || 'Gagal menyimpan data.');
+        }
+    });
+
     form.addEventListener('submit', async function (e) {
         e.preventDefault();
         warnBox.classList.add('hidden');
         errBox.classList.add('hidden');
+        previewCard.classList.add('hidden');
         progressWrap.classList.remove('hidden');
         btn.disabled = true;
-        btnText.textContent = 'Sedang Memproses...';
-        statusText.textContent = 'Mengunggah & memvalidasi file donasi...';
-        percentText.textContent = '5%';
-        bar.style.width = '5%';
-        subText.textContent = 'Memeriksa format kolom, tanggal, duplikasi, dan daftar donatur.';
+        btnText.textContent = 'Memeriksa File...';
+        statusText.textContent = 'Mengunggah & memvalidasi file donasi (tanpa menyimpan ke DB)...';
+        percentText.textContent = '25%';
+        bar.style.width = '25%';
+        subText.textContent = 'Memeriksa format kolom, nominal, tanggal, duplikasi, status, dan nomor baru.';
 
         try {
             const formData = new FormData(form);
@@ -715,57 +914,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
+            if (prepData.status === 'PREVIEW') {
+                renderPreview(prepData);
+                return;
+            }
+
             if (prepData.status === 'STOP' || prepData.status === 'SIAP' || prepData.status === 'SUCCESS') {
                 bar.style.width = '100%';
                 percentText.textContent = '100%';
                 statusText.textContent = prepData.message || 'Selesai memeriksa file.';
                 window.location.href = prepData.redirect || "{{ route('admin.harpa.papan_kerja') }}";
                 return;
-            }
-
-            if (prepData.status === 'READY_CHUNKS') {
-                const totalChunks = Number(prepData.total_chunks || 1);
-                const totalRows = Number(prepData.total_rows || 0);
-                const token = prepData.token;
-
-                for (let idx = 0; idx < totalChunks; idx++) {
-                    const pctStart = Math.round(10 + ((idx / totalChunks) * 85));
-                    statusText.textContent = `Menyimpan batch ${idx + 1} dari ${totalChunks} (${totalRows.toLocaleString('id-ID')} total baris)...`;
-                    percentText.textContent = pctStart + '%';
-                    bar.style.width = pctStart + '%';
-                    subText.textContent = 'Data disimpan bertahap per 2.000 baris agar bebas timeout.';
-
-                    const chunkResp = await fetch("{{ route('admin.harpa.import_donasi.chunk') }}", {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRF-TOKEN': csrfToken,
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest'
-                        },
-                        body: JSON.stringify({ token: token, chunk_index: idx })
-                    });
-
-                    let chunkData;
-                    try {
-                        chunkData = await chunkResp.json();
-                    } catch (_) {
-                        throw new Error(`Batch ${idx + 1} gagal dibaca (Status ${chunkResp.status}).`);
-                    }
-
-                    if (!chunkResp.ok || chunkData.status === 'ERROR') {
-                        throw new Error(chunkData.message || `Gagal menyimpan batch ${idx + 1}.`);
-                    }
-
-                    if (chunkData.status === 'ALL_DONE') {
-                        bar.style.width = '100%';
-                        percentText.textContent = '100%';
-                        statusText.textContent = chunkData.message || 'Semua batch berhasil disimpan.';
-                        subText.textContent = 'Memuat ulang halaman...';
-                        window.location.href = chunkData.redirect || "{{ route('admin.harpa.import_donasi') }}";
-                        return;
-                    }
-                }
             }
         } catch (err) {
             showError(err.message || 'Gagal terhubung ke server.');

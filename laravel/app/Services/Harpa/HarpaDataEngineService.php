@@ -432,18 +432,20 @@ class HarpaDataEngineService
 
         MasterDonatur::ensureSystemDonorsExist();
 
-        $existingKontrol = KontrolTarik::where('sumber', $source)
-            ->where('periode', $periode)
-            ->first();
+        if (!$commitDirectly && $source !== 'WA') {
+            $existingKontrol = KontrolTarik::where('sumber', $source)
+                ->where('periode', $periode)
+                ->first();
 
-        if ($existingKontrol && !$commitDirectly) {
-            return [
-                'early_stop' => [
-                    'status'  => 'STOP',
-                    'message' => "Periode {$periode} untuk sumber {$source} sudah pernah ditarik pada {$existingKontrol->tgl_tarik}. Impor dibatalkan untuk mencegah tumpang tindih.",
-                    'kontrol' => $existingKontrol,
-                ],
-            ];
+            if ($existingKontrol) {
+                return [
+                    'early_stop' => [
+                        'status'  => 'STOP',
+                        'message' => "Periode {$periode} untuk sumber {$source} sudah pernah ditarik pada {$existingKontrol->tgl_tarik}. Impor dibatalkan untuk mencegah tumpang tindih.",
+                        'kontrol' => $existingKontrol,
+                    ],
+                ];
+            }
         }
 
         // Preload referensi ke memori agar tidak terjadi N+1 query per baris (mencegah 504 timeout)
@@ -477,6 +479,9 @@ class HarpaDataEngineService
         $duplicateInvoices = [];
         $dateErrors = [];
         $periodMismatches = [];
+        $invalidPhoneSamples = [];
+        $unusualNominals = [];
+        $invalidStatuses = [];
         $tanpaNomorCount = 0;
         $tanpaNomorNominal = 0.0;
         $successCount = 0;
@@ -522,6 +527,13 @@ class HarpaDataEngineService
 
             if (!$isPhoneValid) {
                 $tanpaNomorCount++;
+                if (count($invalidPhoneSamples) < 25) {
+                    $invalidPhoneSamples[] = [
+                        'row'   => $rowIndex + 2,
+                        'invId' => $invId,
+                        'raw'   => $rawPhone ?: '(kosong)',
+                    ];
+                }
             }
 
             $rawDate = $r[$dateCol] ?? '';
@@ -583,8 +595,38 @@ class HarpaDataEngineService
             $uniqueCode = (int) preg_replace('/[^0-9]/', '', (string)$rawUnique);
             $total = $amount + $uniqueCode;
 
-            $rawStatus = strtolower(trim((string)($r[$statusCol] ?? 'success')));
-            $statusBayar = str_contains($rawStatus, 'wait') || str_contains($rawStatus, 'pend') ? 'waiting' : 'success';
+            if ($amount < 1000 || $amount > 500000000) {
+                if (count($unusualNominals) < 25) {
+                    $unusualNominals[] = [
+                        'row'    => $rowIndex + 2,
+                        'invId'  => $invId,
+                        'raw'    => (string) $rawAmount,
+                        'parsed' => $amount,
+                    ];
+                }
+            }
+
+            $rawStatusOriginal = trim((string)($r[$statusCol] ?? ''));
+            $rawStatus = strtolower($rawStatusOriginal);
+            $knownStatusTokens = ['success', 'paid', 'settlement', 'lunas', 'sukses', 'berhasil', 'complete', 'completed', 'wait', 'waiting', 'pend', 'pending', 'unpaid', 'expired', 'fail', 'failed', 'cancel', 'canceled'];
+            $isKnownStatus = ($rawStatus === '');
+            if (!$isKnownStatus) {
+                foreach ($knownStatusTokens as $tok) {
+                    if (str_contains($rawStatus, $tok)) {
+                        $isKnownStatus = true;
+                        break;
+                    }
+                }
+            }
+            if (!$isKnownStatus && count($invalidStatuses) < 25) {
+                $invalidStatuses[] = [
+                    'row'   => $rowIndex + 2,
+                    'invId' => $invId,
+                    'raw'   => $rawStatusOriginal,
+                ];
+            }
+
+            $statusBayar = (str_contains($rawStatus, 'wait') || str_contains($rawStatus, 'pend') || str_contains($rawStatus, 'unpaid')) ? 'waiting' : 'success';
 
             if ($statusBayar === 'waiting') {
                 $waitingCount++;
@@ -647,6 +689,9 @@ class HarpaDataEngineService
             'duplicate_invoices'       => $duplicateInvoices,
             'date_errors'              => $dateErrors,
             'period_mismatches'        => $periodMismatches,
+            'invalid_phone_samples'    => $invalidPhoneSamples,
+            'unusual_nominals'         => $unusualNominals,
+            'invalid_statuses'         => $invalidStatuses,
             'tanpa_nomor_count'        => $tanpaNomorCount,
             'tanpa_nomor_nominal'      => $tanpaNomorNominal,
             'success_count'            => $successCount,
@@ -962,7 +1007,9 @@ class HarpaDataEngineService
                     ['sumber' => $source, 'periode' => $periode],
                     [
                         'tgl_tarik'    => $nowStr,
-                        'jml_baris'    => $totalParsed,
+                        'jml_baris'    => $source === 'WA'
+                            ? TransaksiDonasi::where('sumber_data', 'WA')->where('tanggal', 'like', "{$periode}%")->count()
+                            : $totalParsed,
                         'id_pertama'   => $parsed['first_id'],
                         'id_terakhir'  => $parsed['last_id'],
                         'ditarik_oleh' => $userName,
@@ -995,7 +1042,8 @@ class HarpaDataEngineService
     }
 
     /**
-     * Tahap 1 Impor Bertahap (AJAX Chunked): Parsing file, daftarkan donatur baru, dan pecah jadi file chunk 2.000 baris.
+     * Tahap 1 Impor Bertahap (AJAX Chunked - 100% Dry Run tanpa tulis DB):
+     * Parsing file, siapkan layar periksa, dan pecah ke chunk 2.000 baris di folder sementara.
      */
     public function prepareDonationImportChunks(
         string $filePath,
@@ -1012,7 +1060,7 @@ class HarpaDataEngineService
 
         $this->cleanupStaleImportDirs();
 
-        $parsed = $this->parseAndValidateDonationRows($filePath, $source, $periode, $commitDirectly, $extension);
+        $parsed = $this->parseAndValidateDonationRows($filePath, $source, $periode, true, $extension);
         if (isset($parsed['early_stop'])) {
             return $parsed['early_stop'];
         }
@@ -1023,57 +1071,26 @@ class HarpaDataEngineService
         $hasDateErrors = !empty($parsed['date_errors']);
         $isReady = (!$hasDateErrors && empty($parsed['unmapped_campaigns']) && empty($parsed['unregistered_numbers']));
 
-        if (!$commitDirectly || $hasDateErrors) {
-            return $this->buildStopResponse($parsed, $isReady);
-        }
+        $validDonaturIds = $parsed['valid_donatur_ids'];
+        $validDonaturIds['TANPA-NOMOR'] = true;
+        $validDonaturIds['DNR-ERR'] = true;
+        $existingNomorMap = $parsed['existing_nomor_map'];
+        $validCampaignIds = $parsed['valid_campaign_ids'];
 
-        if ($totalParsed === 0) {
-            return [
-                'status'     => 'SUCCESS',
-                'message'    => "Tidak ada baris transaksi baru untuk diimpor ({$dupCount} invoice duplikat otomatis dilewati).",
-                'warning'    => !empty($parsed['column_warnings']) ? ('Peringatan struktur kolom: ' . implode(' ', $parsed['column_warnings'])) : null,
-                'total_rows' => 0,
-            ];
-        }
-
-        $now = now();
-        $nowStr = $now->toDateTimeString();
-        $todayStr = $now->toDateString();
-
-        DB::beginTransaction();
-        try {
-            MasterDonatur::ensureSystemDonorsExist();
-            $validDonaturIds = $parsed['valid_donatur_ids'];
-            $validDonaturIds['TANPA-NOMOR'] = true;
-            $validDonaturIds['DNR-ERR'] = true;
-            $existingNomorMap = $parsed['existing_nomor_map'];
-
-            $this->registerNewDonorsBatch($parsed['unregistered_numbers'], $existingNomorMap, $validDonaturIds, $todayStr, $nowStr, $parsed['unregistered_first_dates'] ?? []);
-            DB::commit();
-        } catch (\Throwable $e) {
-            DB::rollBack();
-            throw $e;
-        }
-
-        // Tetapkan donasi_id dan donatur_id final secara deterministik per chunk
         $txPrefix = $source . '-';
         $lastTx = TransaksiDonasi::where('donasi_id', 'like', $txPrefix . '%')
             ->orderByRaw("CAST(SUBSTRING(donasi_id, " . (strlen($txPrefix) + 1) . ") AS UNSIGNED) DESC")
             ->first();
         $nextTxNum = $lastTx ? ((int) substr($lastTx->donasi_id, strlen($txPrefix)) + 1) : 1;
 
-        $validCampaignIds = $parsed['valid_campaign_ids'];
         foreach ($parsed['parsed_rows'] as &$p) {
-            $finalDonaturId = $p['donatur_id'];
-            if (!$finalDonaturId || $finalDonaturId === 'PENDING') {
-                $finalDonaturId = ($p['no_hp_clean'] && isset($existingNomorMap[$p['no_hp_clean']]))
+            if ($p['is_phone_valid'] && !$p['donatur_id']) {
+                $p['donatur_id'] = isset($existingNomorMap[$p['no_hp_clean']])
                     ? $existingNomorMap[$p['no_hp_clean']]
-                    : ($p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR');
+                    : 'PENDING';
+            } elseif (!$p['donatur_id']) {
+                $p['donatur_id'] = $p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR';
             }
-            if (!isset($validDonaturIds[$finalDonaturId])) {
-                $finalDonaturId = $p['is_phone_valid'] ? 'DNR-ERR' : 'TANPA-NOMOR';
-            }
-            $p['donatur_id'] = $finalDonaturId;
             $p['campaign_id'] = ($p['campaign_id'] && isset($validCampaignIds[$p['campaign_id']])) ? $p['campaign_id'] : null;
             $p['donasi_id'] = $txPrefix . str_pad((string) $nextTxNum++, 6, '0', STR_PAD_LEFT);
         }
@@ -1085,7 +1102,7 @@ class HarpaDataEngineService
             mkdir($dir, 0755, true);
         }
 
-        $chunks = array_chunk($parsed['parsed_rows'], $chunkSize);
+        $chunks = $totalParsed > 0 ? array_chunk($parsed['parsed_rows'], $chunkSize) : [];
         $totalChunks = count($chunks);
         foreach ($chunks as $idx => $chunkRows) {
             file_put_contents("{$dir}/chunk_{$idx}.json", json_encode($chunkRows));
@@ -1093,38 +1110,100 @@ class HarpaDataEngineService
         }
         unset($parsed['parsed_rows'], $chunks);
 
+        $stopSummary = $this->buildStopResponse(array_merge($parsed, ['parsed_rows' => array_fill(0, $totalParsed, true)]), $isReady);
+
         $meta = [
-            'source'             => $source,
-            'periode'            => $periode,
-            'user_name'          => $userName,
-            'batch_tarik'        => $parsed['batch_tarik'],
-            'first_id'           => $parsed['first_id'],
-            'last_id'            => $parsed['last_id'],
-            'total_rows'         => $totalParsed,
-            'total_chunks'       => $totalChunks,
-            'duplicate_count'    => $dupCount,
-            'tanpa_nomor_count'  => $parsed['tanpa_nomor_count'],
-            'new_donors_count'   => count($parsed['unregistered_numbers']),
-            'valid_campaign_ids' => $validCampaignIds,
-            'existing_nomor_map' => $existingNomorMap,
-            'valid_donatur_ids'  => $validDonaturIds,
-            'column_warnings'    => $parsed['column_warnings'] ?? [],
+            'source'                   => $source,
+            'periode'                  => $periode,
+            'user_name'                => $userName,
+            'commit_directly'          => $commitDirectly,
+            'batch_tarik'              => $parsed['batch_tarik'],
+            'first_id'                 => $parsed['first_id'],
+            'last_id'                  => $parsed['last_id'],
+            'total_rows'               => $totalParsed,
+            'total_chunks'             => $totalChunks,
+            'duplicate_count'          => $dupCount,
+            'tanpa_nomor_count'        => $parsed['tanpa_nomor_count'],
+            'tanpa_nomor_nominal'      => $parsed['tanpa_nomor_nominal'] ?? 0,
+            'new_donors_count'         => count($parsed['unregistered_numbers']),
+            'unregistered_numbers'     => $parsed['unregistered_numbers'],
+            'unregistered_first_dates' => $parsed['unregistered_first_dates'] ?? [],
+            'donors_registered'        => false,
+            'valid_campaign_ids'       => $validCampaignIds,
+            'existing_nomor_map'       => $existingNomorMap,
+            'valid_donatur_ids'        => $validDonaturIds,
+            'column_warnings'          => $parsed['column_warnings'] ?? [],
+            'stop_summary'             => $stopSummary,
         ];
         file_put_contents("{$dir}/meta.json", json_encode($meta));
 
         return [
-            'status'            => 'READY_CHUNKS',
-            'token'             => $token,
-            'total_rows'        => $totalParsed,
-            'total_chunks'      => $totalChunks,
-            'duplicate_count'   => $dupCount,
-            'tanpa_nomor_count' => $parsed['tanpa_nomor_count'],
-            'new_donors_count'  => count($parsed['unregistered_numbers']),
+            'status'                   => 'PREVIEW',
+            'token'                    => $token,
+            'source'                   => $source,
+            'periode'                  => $periode,
+            'commit_directly'          => $commitDirectly,
+            'total_rows'               => $totalParsed,
+            'total_chunks'             => $totalChunks,
+            'has_date_errors'          => $hasDateErrors,
+            'is_ready'                 => $isReady,
+            'success_count'            => $parsed['success_count'] ?? 0,
+            'success_nominal'          => $parsed['success_nominal'] ?? 0,
+            'waiting_count'            => $parsed['waiting_count'] ?? 0,
+            'waiting_nominal'          => $parsed['waiting_nominal'] ?? 0,
+            'tanpa_nomor_count'        => $parsed['tanpa_nomor_count'],
+            'tanpa_nomor_nominal'      => $parsed['tanpa_nomor_nominal'] ?? 0,
+            'duplicate_count'          => $dupCount,
+            'duplicate_samples'        => array_slice($parsed['duplicate_invoices'], 0, 15),
+            'new_donors_count'         => count($parsed['unregistered_numbers']),
+            'unmapped_campaigns_count' => count($parsed['unmapped_campaigns']),
+            'unmapped_campaigns'       => array_slice($parsed['unmapped_campaigns'], 0, 15),
+            'date_errors_count'        => count($parsed['date_errors']),
+            'date_errors_samples'      => array_slice($parsed['date_errors'], 0, 10),
+            'period_mismatch_count'    => count($parsed['period_mismatches']),
+            'period_mismatch_samples'  => array_slice($parsed['period_mismatches'], 0, 10),
+            'invalid_phone_count'      => count($parsed['invalid_phone_samples']),
+            'invalid_phone_samples'    => array_slice($parsed['invalid_phone_samples'], 0, 10),
+            'unusual_nominal_count'    => count($parsed['unusual_nominals']),
+            'unusual_nominal_samples'  => array_slice($parsed['unusual_nominals'], 0, 10),
+            'invalid_status_count'     => count($parsed['invalid_statuses']),
+            'invalid_status_samples'   => array_slice($parsed['invalid_statuses'], 0, 10),
+            'column_warnings'          => $parsed['column_warnings'] ?? [],
         ];
     }
 
+    public function getDonationPreviewStopSummary(string $token): ?array
+    {
+        if (!preg_match('/^[a-f0-9\-]{36}$/i', $token)) {
+            return null;
+        }
+        $dir = storage_path("app/harpa_imports/{$token}");
+        $metaPath = "{$dir}/meta.json";
+        if (!file_exists($metaPath)) {
+            return null;
+        }
+        $meta = json_decode(file_get_contents($metaPath), true);
+        $stopSummary = $meta['stop_summary'] ?? null;
+        $this->deleteDirectory($dir);
+
+        return $stopSummary;
+    }
+
+    public function cancelDonationImportPreview(string $token): bool
+    {
+        if (!preg_match('/^[a-f0-9\-]{36}$/i', $token)) {
+            return false;
+        }
+        $dir = storage_path("app/harpa_imports/{$token}");
+        if (is_dir($dir)) {
+            $this->deleteDirectory($dir);
+            return true;
+        }
+        return false;
+    }
+
     /**
-     * Tahap 2 Impor Bertahap (AJAX Chunked): Simpan 1 chunk (maks 2.000 baris) per request HTTP.
+     * Tahap 2 Impor Bertahap (AJAX Chunked): Simpan 1 chunk (maks 2.000 baris) per request HTTP setelah konfirmasi.
      */
     public function commitDonationChunk(string $token, int $chunkIndex): array
     {
@@ -1156,13 +1235,34 @@ class HarpaDataEngineService
             $timeStr = $now->toTimeString();
             $dummyTxNum = 1;
 
+            $existingNomorMap = $meta['existing_nomor_map'] ?? [];
+            $validDonaturIds = $meta['valid_donatur_ids'] ?? [];
+            $validDonaturIds['TANPA-NOMOR'] = true;
+            $validDonaturIds['DNR-ERR'] = true;
+
+            if (empty($meta['donors_registered']) && !empty($meta['unregistered_numbers'])) {
+                MasterDonatur::ensureSystemDonorsExist();
+                $this->registerNewDonorsBatch(
+                    $meta['unregistered_numbers'],
+                    $existingNomorMap,
+                    $validDonaturIds,
+                    $todayStr,
+                    $nowStr,
+                    $meta['unregistered_first_dates'] ?? []
+                );
+                $meta['existing_nomor_map'] = $existingNomorMap;
+                $meta['valid_donatur_ids'] = $validDonaturIds;
+                $meta['donors_registered'] = true;
+                file_put_contents($metaPath, json_encode($meta));
+            }
+
             $this->commitDonationSlice(
                 $chunkRows,
                 $meta['source'],
                 $meta['batch_tarik'],
                 $meta['valid_campaign_ids'] ?? [],
-                $meta['existing_nomor_map'] ?? [],
-                $meta['valid_donatur_ids'] ?? [],
+                $existingNomorMap,
+                $validDonaturIds,
                 $allCampaigns,
                 $dummyTxNum,
                 $nowStr,
@@ -1172,11 +1272,15 @@ class HarpaDataEngineService
 
             $isLast = ($chunkIndex >= ((int)$meta['total_chunks'] - 1));
             if ($isLast) {
+                $recordedRows = strtoupper((string)$meta['source']) === 'WA'
+                    ? TransaksiDonasi::where('sumber_data', 'WA')->where('tanggal', 'like', "{$meta['periode']}%")->count()
+                    : (int)$meta['total_rows'];
+
                 KontrolTarik::updateOrCreate(
                     ['sumber' => $meta['source'], 'periode' => $meta['periode']],
                     [
                         'tgl_tarik'    => $nowStr,
-                        'jml_baris'    => (int)$meta['total_rows'],
+                        'jml_baris'    => $recordedRows,
                         'id_pertama'   => $meta['first_id'],
                         'id_terakhir'  => $meta['last_id'],
                         'ditarik_oleh' => $meta['user_name'],
@@ -3047,6 +3151,8 @@ class HarpaDataEngineService
         $rows = [];
         $jumatTotals = [1 => 0.0, 2 => 0.0, 3 => 0.0, 4 => 0.0, 5 => 0.0];
         $grandTotalMonth = 0.0;
+        $grandTotalEverpro = 0.0;
+        $grandTotalOrganik = 0.0;
         $totalBlastAll = 0;
         $totalReadAll = 0;
 
@@ -3070,6 +3176,8 @@ class HarpaDataEngineService
             }
 
             $jNominal = [1 => 0.0, 2 => 0.0, 3 => 0.0, 4 => 0.0, 5 => 0.0];
+            $everproNominal = 0.0;
+            $organikNominal = 0.0;
             foreach ($txMonth as $tx) {
                 $day = (int) Carbon::parse($tx->tanggal)->format('j');
                 $matchedJ = $fridayCount;
@@ -3081,12 +3189,21 @@ class HarpaDataEngineService
                         $matchedJ = $fIdx + 1;
                     }
                 }
-                $jNominal[$matchedJ] += (float) $tx->nominal;
-                $jumatTotals[$matchedJ] += (float) $tx->nominal;
+                $amt = (float) $tx->nominal;
+                $jNominal[$matchedJ] += $amt;
+                $jumatTotals[$matchedJ] += $amt;
+                $conv = strtolower((string) ($tx->channel_konversi ?? ''));
+                if ($conv === 'everpro' || str_contains($conv, 'blast')) {
+                    $everproNominal += $amt;
+                } else {
+                    $organikNominal += $amt;
+                }
             }
 
             $totalBulan = array_sum($jNominal);
             $grandTotalMonth += $totalBulan;
+            $grandTotalEverpro += $everproNominal;
+            $grandTotalOrganik += $organikNominal;
 
             $phones = $d->nomor->pluck('no_hp')->all();
             if ($d->no_hp) $phones[] = $d->no_hp;
@@ -3112,6 +3229,8 @@ class HarpaDataEngineService
                 'j4'              => $jNominal[4],
                 'j5'              => $jNominal[5],
                 'total_bulan'     => $totalBulan,
+                'everpro_total'   => $everproNominal,
+                'organik_total'   => $organikNominal,
                 'jml_blast'       => $jmlBlast,
                 'jml_read'        => $jmlRead,
                 'status_terakhir' => $statusTerakhir,
@@ -3135,14 +3254,16 @@ class HarpaDataEngineService
         $readRate = $totalBlastAll > 0 ? round(($totalReadAll / $totalBlastAll) * 100, 1) : 0;
 
         return [
-            'year'             => $year,
-            'month'            => $month,
-            'fridays'          => $fridays,
-            'ranges'           => $ranges,
-            'items'            => $rows,
-            'jumat_totals'     => $jumatTotals,
-            'grand_total'      => $grandTotalMonth,
-            'best_jumat'       => $bestJ,
+            'year'                => $year,
+            'month'               => $month,
+            'fridays'             => $fridays,
+            'ranges'              => $ranges,
+            'items'               => $rows,
+            'jumat_totals'        => $jumatTotals,
+            'grand_total'         => $grandTotalMonth,
+            'grand_total_everpro' => $grandTotalEverpro,
+            'grand_total_organik' => $grandTotalOrganik,
+            'best_jumat'          => $bestJ,
             'best_jumat_val'   => $maxJVal,
             'total_blast'      => $totalBlastAll,
             'total_read'       => $totalReadAll,
@@ -3900,6 +4021,711 @@ class HarpaDataEngineService
             'synced_donors'    => $totalSyncedDonors,
             'synced_donations' => $totalSyncedDonations,
         ];
+    }
+
+    /**
+     * Poin 4: Kosongkan 5.005 data contoh (termasuk DNR000001-000003 & blast manual) serta data uji coba 3-9 Des 2026
+     * (blast Everpro Nov, IM 2026-10/2026-11, WA Nov, WBS Pro, tracker, salinannya di donations/users & tautan Bantu Zhulfan),
+     * tanpa menyentuh HarpaSetting, DonorBadge, akun staf, campaign, program, rumpun program, channel, via bayar, target, dan fundraiser.
+     */
+    public function purgeSampleAndTestData(bool $dryRun = true, string $scope = 'trial_dec9'): array
+    {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
+        $cutoff = '2026-12-10 23:59:59';
+        $resetAll = ($scope === 'all_harpa_transactions');
+
+        $txQuery = DB::table('transaksi_donasi');
+        if (!$resetAll) {
+            $txQuery->where(function ($q) use ($cutoff) {
+                $q->where('created_at', '<=', $cutoff)
+                    ->orWhereIn('donatur_id', ['DNR000001', 'DNR000002', 'DNR000003'])
+                    ->orWhereIn('periode', ['2026-10', '2026-11'])
+                    ->orWhere(function ($sq) {
+                        $sq->where('sumber_data', 'IM')->whereBetween('tanggal', ['2026-10-01', '2026-11-30']);
+                    })
+                    ->orWhere(function ($sq) {
+                        $sq->where('sumber_data', 'WA')->whereBetween('tanggal', ['2026-11-01', '2026-11-30']);
+                    });
+            });
+            // Handle jika kolom periode tidak ada di transaksi_donasi
+            if (!Schema::hasColumn('transaksi_donasi', 'periode')) {
+                $txQuery = DB::table('transaksi_donasi')->where(function ($q) use ($cutoff) {
+                    $q->where('created_at', '<=', $cutoff)
+                        ->orWhereIn('donatur_id', ['DNR000001', 'DNR000002', 'DNR000003'])
+                        ->orWhere(function ($sq) {
+                            $sq->where('sumber_data', 'IM')->whereBetween('tanggal', ['2026-10-01', '2026-11-30']);
+                        })
+                        ->orWhere(function ($sq) {
+                            $sq->where('sumber_data', 'WA')->whereBetween('tanggal', ['2026-11-01', '2026-11-30']);
+                        });
+                });
+            }
+        }
+
+        $txCount = (clone $txQuery)->count();
+        $blastQuery = $resetAll
+            ? DB::table('raw_blast')
+            : DB::table('raw_blast')->where(function ($q) use ($cutoff) {
+                $q->where('created_at', '<=', $cutoff)
+                    ->orWhere('batch_tarik', 'like', 'manual-%')
+                    ->orWhereBetween('timestamp_blast', ['2026-11-01 00:00:00', '2026-11-30 23:59:59']);
+            });
+        $blastCount = (clone $blastQuery)->count();
+
+        $wbsQuery = $resetAll
+            ? DB::table('raw_cek_wa')
+            : DB::table('raw_cek_wa')->where('created_at', '<=', $cutoff);
+        $wbsCount = (clone $wbsQuery)->count();
+
+        $donaturQuery = $resetAll
+            ? DB::table('master_donatur')->whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])
+            : DB::table('master_donatur')
+                ->whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])
+                ->where(function ($q) use ($cutoff) {
+                    $q->where('created_at', '<=', $cutoff)
+                        ->orWhereIn('donatur_id', ['DNR000001', 'DNR000002', 'DNR000003']);
+                });
+        $donaturCount = (clone $donaturQuery)->count();
+
+        $webDonationsQuery = Schema::hasTable('donations')
+            ? DB::table('donations')->where(function ($q) use ($resetAll, $cutoff) {
+                $q->where('transaction_id', 'like', 'IM-%')
+                    ->orWhere('transaction_id', 'like', 'FH-%')
+                    ->orWhere('transaction_id', 'like', 'WA-%')
+                    ->orWhere('transaction_id', 'like', 'HRP-%');
+                if (Schema::hasColumn('donations', 'is_imported')) {
+                    $q->orWhere('is_imported', true);
+                }
+                if (Schema::hasColumn('donations', 'notes')) {
+                    $q->orWhere('notes', 'like', 'Impor Data Harpa%');
+                }
+                if (!$resetAll) {
+                    // Hanya target transaksi hasil impor / sebelum cutover
+                    $q->where('created_at', '<=', $cutoff);
+                }
+            })
+            : null;
+        $webDonationsCount = $webDonationsQuery ? (clone $webDonationsQuery)->count() : 0;
+
+        $webUsersQuery = DB::table('users')
+            ->where('role', 'user')
+            ->where(function ($q) use ($resetAll, $cutoff) {
+                $q->where('email', 'like', 'donor_%@donor.harpa.id')
+                    ->orWhere('email', 'like', '%@donor.local')
+                    ->orWhere('source_info', 'like', 'Sistem Data Harpa%');
+                if ($resetAll) {
+                    $q->orWhere('can_login', false);
+                } else {
+                    $q->where('created_at', '<=', $cutoff);
+                }
+            });
+        $webUsersCount = (clone $webUsersQuery)->count();
+
+        $summary = [
+            'scope'         => $scope,
+            'dry_run'       => $dryRun,
+            'transaksi'     => $txCount,
+            'donatur_harpa' => $donaturCount,
+            'raw_blast'     => $blastCount,
+            'raw_cek_wa'    => $wbsCount,
+            'web_donations' => $webDonationsCount,
+            'web_donors'    => $webUsersCount,
+        ];
+
+        if ($dryRun) {
+            return $summary;
+        }
+
+        DB::beginTransaction();
+        try {
+            // 1. Kumpulkan ref_asal & campaign terdampak sebelum menghapus transaksi
+            $affectedCampaignIds = $webDonationsQuery
+                ? (clone $webDonationsQuery)->whereNotNull('campaign_id')->distinct()->pluck('campaign_id')->filter()->values()->all()
+                : [];
+
+            // 2. Hapus salinan di web (donations & akun donatur non-staf)
+            if ($webDonationsQuery) {
+                $webDonationIds = (clone $webDonationsQuery)->pluck('id')->all();
+                foreach (array_chunk($webDonationIds, 1000) as $idChunk) {
+                    DB::table('donations')->whereIn('id', $idChunk)->delete();
+                }
+            }
+
+            if ($webUsersCount > 0) {
+                $userIds = (clone $webUsersQuery)->pluck('id')->all();
+                foreach (array_chunk($userIds, 1000) as $uChunk) {
+                    if (Schema::hasTable('donations')) {
+                        DB::table('donations')->whereIn('user_id', $uChunk)->update(['user_id' => null]);
+                    }
+                    DB::table('users')->whereIn('id', $uChunk)->delete();
+                }
+            }
+
+            // 3. Recalculate current_amount campaign dari donasi sah yang masih tersisa (mis. Bantu Zhulfan kembali bersih)
+            if (!empty($affectedCampaignIds) && Schema::hasTable('campaigns')) {
+                foreach ($affectedCampaignIds as $cid) {
+                    $realSum = (float) DB::table('donations')
+                        ->where('campaign_id', $cid)
+                        ->where('payment_status', 'Success')
+                        ->sum('amount');
+                    DB::table('campaigns')->where('id', $cid)->update(['current_amount' => $realSum]);
+                }
+            }
+
+            // 4. Hapus tabel operasional Harpa sesuai cakupan
+            if ($resetAll) {
+                DB::table('transaksi_donasi')->delete();
+                DB::table('raw_fh_im')->delete();
+                DB::table('raw_wa')->delete();
+                DB::table('kontrol_tarik')->delete();
+                DB::table('raw_blast')->delete();
+                DB::table('kontrol_blast')->delete();
+                DB::table('raw_cek_wa')->delete();
+                if (Schema::hasTable('harpa_daftar_kirim_tracker')) {
+                    DB::table('harpa_daftar_kirim_tracker')->delete();
+                }
+            } else {
+                $txBatchLabels = (clone $txQuery)->whereNotNull('batch_tarik')->distinct()->pluck('batch_tarik')->all();
+                $txDonasiIds = (clone $txQuery)->pluck('donasi_id')->all();
+                foreach (array_chunk($txDonasiIds, 1000) as $dChunk) {
+                    DB::table('transaksi_donasi')->whereIn('donasi_id', $dChunk)->delete();
+                }
+                DB::table('raw_fh_im')->where(function ($q) use ($cutoff, $txBatchLabels) {
+                    $q->where('created_at', '<=', $cutoff);
+                    if (!empty($txBatchLabels)) {
+                        $q->orWhereIn('batch_tarik', $txBatchLabels);
+                    }
+                })->delete();
+                DB::table('raw_wa')->where(function ($q) use ($cutoff, $txBatchLabels) {
+                    $q->where('created_at', '<=', $cutoff);
+                    if (!empty($txBatchLabels)) {
+                        $q->orWhereIn('batch_tarik', $txBatchLabels);
+                    }
+                })->delete();
+                DB::table('kontrol_tarik')->where(function ($q) use ($cutoff) {
+                    $q->where('created_at', '<=', $cutoff)->orWhereIn('periode', ['2026-10', '2026-11']);
+                })->delete();
+
+                $blastBatches = (clone $blastQuery)->whereNotNull('batch_tarik')->distinct()->pluck('batch_tarik')->all();
+                (clone $blastQuery)->delete();
+                DB::table('kontrol_blast')->where(function ($q) use ($cutoff, $blastBatches) {
+                    $q->where('created_at', '<=', $cutoff)
+                        ->orWhere('batch_label', 'like', 'manual-%');
+                    if (!empty($blastBatches)) {
+                        $q->orWhereIn('batch_label', $blastBatches);
+                    }
+                })->delete();
+
+                (clone $wbsQuery)->delete();
+
+                if (Schema::hasTable('harpa_daftar_kirim_tracker')) {
+                    DB::table('harpa_daftar_kirim_tracker')->where('created_at', '<=', $cutoff)->delete();
+                }
+            }
+
+            // 5. Hapus donatur & nomor Harpa contoh/uji coba yang sudah tidak memiliki transaksi tersisa
+            $donaturIds = (clone $donaturQuery)
+                ->whereNotExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('transaksi_donasi')
+                        ->whereColumn('transaksi_donasi.donatur_id', 'master_donatur.donatur_id');
+                })
+                ->pluck('donatur_id')
+                ->all();
+
+            foreach (array_chunk($donaturIds, 1000) as $dnrChunk) {
+                DB::table('master_nomor')->whereIn('donatur_id', $dnrChunk)->delete();
+                DB::table('master_donatur')->whereIn('donatur_id', $dnrChunk)->delete();
+            }
+
+            // Nomor yatim piatu yang juga tidak punya donatur asli
+            DB::table('master_nomor')
+                ->whereNotIn('donatur_id', ['TANPA-NOMOR', 'DNR-ERR'])
+                ->whereNotExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('master_donatur')
+                        ->whereColumn('master_donatur.donatur_id', 'master_nomor.donatur_id');
+                })
+                ->delete();
+
+            MasterDonatur::ensureSystemDonorsExist();
+
+            DB::commit();
+            return $summary;
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error('Gagal purgeSampleAndTestData: ' . $e->getMessage());
+            throw $e;
+        }
+    }
+
+    /**
+     * Poin 8: Pratinjau impor file Master Program (PRG), Master Campaign (CMP), dan Daftar Alias (2 langkah).
+     */
+    public function parseMasterOrAliasPreview(string $type, string $filePath, ?string $extension = null): array
+    {
+        @set_time_limit(180);
+        $fileData = $this->readFile($filePath, $extension);
+        $headers = $fileData['headers'];
+        $rows = $fileData['rows'];
+
+        $headerMap = [];
+        foreach ($headers as $idx => $name) {
+            $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace(' ', '_', trim((string) $name))));
+            if ($key !== '' && !isset($headerMap[$key])) {
+                $headerMap[$key] = $idx;
+            }
+        }
+
+        $col = function (array $aliases) use ($headerMap): int {
+            foreach ($aliases as $a) {
+                if (isset($headerMap[$a])) {
+                    return $headerMap[$a];
+                }
+            }
+            return -1;
+        };
+
+        $prepared = [];
+        $issues = [];
+        $insertCount = 0;
+        $updateCount = 0;
+
+        if ($type === 'master_program') {
+            $cCode = $col(['program_id', 'code', 'kode', 'kode_program']);
+            $cName = $col(['nama_program', 'name', 'program']);
+            $cWil = $col(['wilayah', 'region']);
+            $cJenis = $col(['jenis_bantuan', 'rumpun_program', 'rumpun', 'kategori']);
+            $cDana = $col(['jenis_dana', 'sumber_dana']);
+            $cPen = $col(['penerima', 'penerima_manfaat']);
+            $cMomen = $col(['momen', 'moment']);
+            $cAktif = $col(['is_aktif', 'aktif', 'status']);
+
+            if ($cName < 0) {
+                return ['status' => 'ERROR', 'message' => 'Kolom nama_program wajib ada pada file Master Program.'];
+            }
+
+            $existingByCode = \App\Models\Program::whereNotNull('code')->pluck('id', 'code')->all();
+            $existingByName = [];
+            foreach (\App\Models\Program::all(['id', 'name', 'code']) as $pr) {
+                $existingByName[$this->normalizeCampaignTitle($pr->name)] = $pr->id;
+            }
+
+            foreach ($rows as $idx => $r) {
+                $name = trim((string) ($r[$cName] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                $code = $cCode >= 0 ? strtoupper(trim((string) ($r[$cCode] ?? ''))) : '';
+                $normName = $this->normalizeCampaignTitle($name);
+                $matchedId = ($code !== '' && isset($existingByCode[$code]))
+                    ? $existingByCode[$code]
+                    : ($existingByName[$normName] ?? null);
+
+                if (!$matchedId && preg_match('/^PRG0*(\d+)$/i', $code, $m)) {
+                    $numId = (int) $m[1];
+                    if (\App\Models\Program::where('id', $numId)->exists()) {
+                        $matchedId = $numId;
+                    }
+                }
+
+                $rawAktif = $cAktif >= 0 ? strtolower(trim((string) ($r[$cAktif] ?? '1'))) : '1';
+                $statusVal = in_array($rawAktif, ['0', 'nonaktif', 'tidak', 'false', 'inactive'], true) ? 'Nonaktif' : 'Aktif';
+
+                $matchedId ? $updateCount++ : $insertCount++;
+                $prepared[] = [
+                    'matched_id'    => $matchedId,
+                    'code'          => $code ?: null,
+                    'name'          => $name,
+                    'wilayah'       => $cWil >= 0 ? trim((string) ($r[$cWil] ?? '')) : null,
+                    'jenis_bantuan' => $cJenis >= 0 ? trim((string) ($r[$cJenis] ?? '')) : null,
+                    'jenis_dana'    => $cDana >= 0 ? trim((string) ($r[$cDana] ?? '')) : null,
+                    'penerima'      => $cPen >= 0 ? trim((string) ($r[$cPen] ?? '')) : null,
+                    'momen'         => $cMomen >= 0 ? trim((string) ($r[$cMomen] ?? '')) : null,
+                    'status'        => $statusVal,
+                ];
+            }
+        } elseif ($type === 'master_campaign') {
+            $cCode = $col(['campaign_id', 'code', 'kode', 'kode_campaign']);
+            $cProg = $col(['program_id', 'kode_program', 'rumpun']);
+            $cTitle = $col(['nama_campaign', 'title', 'campaign', 'judul_campaign']);
+            $cCat = $col(['sumber_data', 'kategori', 'category']);
+            $cTarget = $col(['target_dana', 'target_amount', 'target']);
+            $cAktif = $col(['is_aktif', 'aktif', 'status']);
+            $cInt = $col(['is_internal', 'internal']);
+
+            if ($cTitle < 0) {
+                return ['status' => 'ERROR', 'message' => 'Kolom nama_campaign wajib ada pada file Master Campaign.'];
+            }
+
+            $existingByTitle = [];
+            foreach (Campaign::all(['id', 'title']) as $cp) {
+                $existingByTitle[$this->normalizeCampaignTitle($cp->title)] = $cp->id;
+            }
+            $programByCode = \App\Models\Program::whereNotNull('code')->get(['id', 'code', 'program_group_id', 'name'])->keyBy('code');
+
+            foreach ($rows as $idx => $r) {
+                $title = trim((string) ($r[$cTitle] ?? ''));
+                if ($title === '') {
+                    continue;
+                }
+                $cmpCode = $cCode >= 0 ? strtoupper(trim((string) ($r[$cCode] ?? ''))) : '';
+                $prgCode = $cProg >= 0 ? strtoupper(trim((string) ($r[$cProg] ?? ''))) : '';
+                $matchedId = $existingByTitle[$this->normalizeCampaignTitle($title)] ?? null;
+                if (!$matchedId && preg_match('/^CMP0*(\d+)$/i', $cmpCode, $m)) {
+                    $numId = (int) $m[1];
+                    if (Campaign::where('id', $numId)->exists()) {
+                        $matchedId = $numId;
+                    }
+                }
+
+                $target = $cTarget >= 0 ? $this->parseAmountString($r[$cTarget] ?? 0) : 0;
+                $rawAktif = $cAktif >= 0 ? strtolower(trim((string) ($r[$cAktif] ?? '1'))) : '1';
+                $statusVal = in_array($rawAktif, ['0', 'nonaktif', 'pending', 'rejected', 'false'], true) ? 'pending' : 'approved';
+                $rawInt = $cInt >= 0 ? strtolower(trim((string) ($r[$cInt] ?? '0'))) : '0';
+                $isInternal = in_array($rawInt, ['1', 'ya', 'yes', 'true', 'internal'], true);
+
+                $progObj = $prgCode !== '' ? $programByCode->get($prgCode) : null;
+                if (!$progObj && preg_match('/^PRG0*(\d+)$/i', $prgCode, $pm)) {
+                    $progObj = \App\Models\Program::find((int) $pm[1]);
+                }
+
+                $matchedId ? $updateCount++ : $insertCount++;
+                $prepared[] = [
+                    'matched_id'   => $matchedId,
+                    'campaign_ref' => $cmpCode,
+                    'program_ref'  => $prgCode,
+                    'group_id'     => $progObj?->program_group_id,
+                    'title'        => $title,
+                    'category'     => ($cCat >= 0 ? trim((string) ($r[$cCat] ?? '')) : '') ?: ($progObj?->name ?: 'Kemanusiaan'),
+                    'target_amount'=> $target > 0 ? $target : 10000000,
+                    'status'       => $statusVal,
+                    'is_internal'  => $isInternal,
+                ];
+            }
+        } elseif ($type === 'ref_campaign_alias') {
+            $cRaw = $col(['teks_asli', 'alias', 'campaign_raw', 'judul_ekspor']);
+            $cCamp = $col(['campaign_id', 'id_campaign', 'cmp_id']);
+            $cStandar = $col(['nama_campaign_standar', 'campaign_standar', 'nama_campaign', 'campaign']);
+            $cProg = $col(['program_id']);
+            $cNote = $col(['catatan', 'notes']);
+
+            if ($cRaw < 0) {
+                return ['status' => 'ERROR', 'message' => 'Kolom teks_asli wajib ada pada file Daftar Alias.'];
+            }
+
+            $campaigns = Campaign::all(['id', 'title']);
+            $campByTitle = [];
+            foreach ($campaigns as $cp) {
+                $campByTitle[$this->normalizeCampaignTitle($cp->title)] = $cp->id;
+            }
+            $existingAliases = [];
+            foreach (RefCampaignAlias::all(['id', 'teks_asli']) as $al) {
+                $existingAliases[$this->normalizeCampaignTitle($al->teks_asli)] = $al->id;
+            }
+
+            foreach ($rows as $idx => $r) {
+                $rawText = trim((string) ($r[$cRaw] ?? ''));
+                if ($rawText === '') {
+                    continue;
+                }
+                $cmpRef = $cCamp >= 0 ? strtoupper(trim((string) ($r[$cCamp] ?? ''))) : '';
+                $stdTitle = $cStandar >= 0 ? trim((string) ($r[$cStandar] ?? '')) : '';
+
+                $resolvedCampId = null;
+                if (is_numeric($cmpRef) && $campaigns->contains('id', (int) $cmpRef)) {
+                    $resolvedCampId = (int) $cmpRef;
+                } elseif (preg_match('/^CMP0*(\d+)$/i', $cmpRef, $m) && $campaigns->contains('id', (int) $m[1])) {
+                    $resolvedCampId = (int) $m[1];
+                } elseif ($stdTitle !== '') {
+                    $resolvedCampId = $campByTitle[$this->normalizeCampaignTitle($stdTitle)] ?? null;
+                }
+
+                if (!$resolvedCampId) {
+                    if (count($issues) < 25) {
+                        $issues[] = "Baris #" . ($idx + 2) . ": Alias \"{$rawText}\" tidak menemukan campaign target ({$cmpRef} / {$stdTitle}).";
+                    }
+                    continue;
+                }
+
+                $normRaw = $this->normalizeCampaignTitle($rawText);
+                isset($existingAliases[$normRaw]) ? $updateCount++ : $insertCount++;
+                $progId = $cProg >= 0 && preg_match('/(\d+)/', (string) ($r[$cProg] ?? ''), $pm) ? (int) $pm[1] : null;
+                if ($progId && !\App\Models\Program::where('id', $progId)->exists()) {
+                    $progId = null;
+                }
+
+                $prepared[] = [
+                    'teks_asli'             => $rawText,
+                    'campaign_id'           => $resolvedCampId,
+                    'nama_campaign_standar' => $stdTitle ?: ($campaigns->firstWhere('id', $resolvedCampId)?->title ?? ''),
+                    'program_id'            => $progId,
+                    'catatan'               => $cNote >= 0 ? trim((string) ($r[$cNote] ?? '')) : 'Impor Daftar Alias Massal',
+                ];
+            }
+        } else {
+            return ['status' => 'ERROR', 'message' => 'Tipe master import tidak dikenal.'];
+        }
+
+        return [
+            'status'       => 'PREVIEW',
+            'type'         => $type,
+            'total_file'   => count($rows),
+            'valid_count'  => count($prepared),
+            'insert_count' => $insertCount,
+            'update_count' => $updateCount,
+            'issue_count'  => count($issues),
+            'issues'       => $issues,
+            'sample_rows'  => array_slice($prepared, 0, 10),
+            'rows'         => $prepared,
+        ];
+    }
+
+    /**
+     * Poin 8 Langkah 2: Simpan Master Program / Campaign / Alias setelah konfirmasi pengguna.
+     */
+    public function commitMasterOrAliasImport(string $type, array $preparedRows): array
+    {
+        if (empty($preparedRows)) {
+            return ['saved' => 0, 'applied_tx' => 0];
+        }
+
+        $saved = 0;
+        $appliedTx = 0;
+
+        DB::beginTransaction();
+        try {
+            if ($type === 'master_program') {
+                foreach ($preparedRows as $row) {
+                    $groupId = null;
+                    if (!empty($row['jenis_bantuan'])) {
+                        $pg = \App\Models\ProgramGroup::firstOrCreate(['name' => $row['jenis_bantuan']]);
+                        $groupId = $pg->id;
+                    }
+                    $payload = [
+                        'code'             => $row['code'],
+                        'name'             => $row['name'],
+                        'program_group_id' => $groupId,
+                        'wilayah'          => $row['wilayah'],
+                        'jenis_bantuan'    => $row['jenis_bantuan'],
+                        'jenis_dana'       => $row['jenis_dana'],
+                        'penerima'         => $row['penerima'],
+                        'momen'            => $row['momen'],
+                        'status'           => $row['status'] ?? 'Aktif',
+                    ];
+                    if (!empty($row['matched_id'])) {
+                        \App\Models\Program::where('id', $row['matched_id'])->update($payload);
+                    } else {
+                        \App\Models\Program::create($payload);
+                    }
+                    $saved++;
+                }
+            } elseif ($type === 'master_campaign') {
+                foreach ($preparedRows as $row) {
+                    $payload = [
+                        'group_id'      => $row['group_id'],
+                        'title'         => $row['title'],
+                        'category'      => $row['category'] ?: 'Kemanusiaan',
+                        'target_amount' => $row['target_amount'] ?? 10000000,
+                        'status'        => $row['status'] ?? 'approved',
+                        'is_internal'   => (bool) ($row['is_internal'] ?? false),
+                    ];
+                    if (!empty($row['matched_id'])) {
+                        Campaign::where('id', $row['matched_id'])->update($payload);
+                    } else {
+                        $payload['author_id'] = auth()->id() ?: 1;
+                        $payload['current_amount'] = 0;
+                        $payload['description'] = $row['title'];
+                        Campaign::create($payload);
+                    }
+                    $saved++;
+                }
+            } elseif ($type === 'ref_campaign_alias') {
+                $pendingAliases = [];
+                foreach ($preparedRows as $row) {
+                    RefCampaignAlias::updateOrCreate(
+                        ['teks_asli' => $row['teks_asli']],
+                        [
+                            'campaign_id'           => $row['campaign_id'],
+                            'nama_campaign_standar' => $row['nama_campaign_standar'],
+                            'program_id'            => $row['program_id'],
+                            'catatan'               => $row['catatan'] ?: 'Impor Daftar Alias Massal',
+                        ]
+                    );
+                    $pendingAliases[$this->normalizeCampaignTitle($row['teks_asli'])] = $row['campaign_id'];
+                    $saved++;
+                }
+
+                // Langsung terapkan ke transaksi menunggu yang belum punya campaign_id
+                foreach (TransaksiDonasi::whereNull('campaign_id')->whereNotNull('campaign_title_raw')->get(['donasi_id', 'campaign_title_raw']) as $tx) {
+                    $norm = $this->normalizeCampaignTitle($tx->campaign_title_raw);
+                    if ($norm !== '' && isset($pendingAliases[$norm])) {
+                        TransaksiDonasi::where('donasi_id', $tx->donasi_id)->update(['campaign_id' => $pendingAliases[$norm]]);
+                        $appliedTx++;
+                    }
+                }
+            }
+
+            DB::commit();
+            return ['saved' => $saved, 'applied_tx' => $appliedTx];
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Poin 10: Pratinjau impor catatan CRM Payday (Oktober-November atau bulan lainnya) sebelum disimpan.
+     */
+    public function parseCrmNotesPreview(string $filePath, string $defaultMonth = '', string $tab = 'payday', ?string $extension = null): array
+    {
+        @set_time_limit(180);
+        $fileData = $this->readFile($filePath, $extension);
+        $headers = $fileData['headers'];
+        $rows = $fileData['rows'];
+
+        $headerMap = [];
+        foreach ($headers as $idx => $name) {
+            $key = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace(' ', '_', trim((string) $name))));
+            if ($key !== '' && !isset($headerMap[$key])) {
+                $headerMap[$key] = $idx;
+            }
+        }
+
+        $col = function (array $aliases) use ($headerMap): int {
+            foreach ($aliases as $a) {
+                if (isset($headerMap[$a])) {
+                    return $headerMap[$a];
+                }
+            }
+            return -1;
+        };
+
+        $cPhone = $col(['no_hp', 'phone', 'nomor', 'nomor_hp', 'whatsapp', 'receiver_number']);
+        $cDate = $col(['tanggal_kirim', 'tgl_kirim', 'batch_date', 'tanggal', 'tgl']);
+        $cNote = $col(['catatan_crm', 'catatan', 'notes', 'note', 'keterangan']);
+        $cStatus = $col(['status', 'status_kirim']);
+
+        if ($cPhone < 0 || $cNote < 0) {
+            return ['status' => 'ERROR', 'message' => 'Kolom wajib no_hp dan catatan_crm harus tersedia pada file.'];
+        }
+
+        $baseMonth = preg_match('/^\d{4}-\d{2}$/', $defaultMonth) ? $defaultMonth : date('Y-m');
+        $knownPhones = MasterNomor::pluck('donatur_id', 'no_hp')->all();
+        $prepared = [];
+        $issues = [];
+        $unknownCount = 0;
+
+        foreach ($rows as $idx => $r) {
+            $rawPhone = trim((string) ($r[$cPhone] ?? ''));
+            $note = trim((string) ($r[$cNote] ?? ''));
+            if ($rawPhone === '' && $note === '') {
+                continue;
+            }
+
+            $norm = MasterNomor::normalize($rawPhone);
+            if (!$norm['is_valid']) {
+                if (count($issues) < 25) {
+                    $issues[] = "Baris #" . ($idx + 2) . ": Nomor tidak valid ({$rawPhone}).";
+                }
+                continue;
+            }
+            if ($note === '') {
+                if (count($issues) < 25) {
+                    $issues[] = "Baris #" . ($idx + 2) . ": Catatan CRM kosong untuk {$norm['number']}.";
+                }
+                continue;
+            }
+
+            $rawDate = $cDate >= 0 ? trim((string) ($r[$cDate] ?? '')) : '';
+            $batchDateStr = null;
+            if (is_numeric($rawDate) && (int) $rawDate >= 1 && (int) $rawDate <= 31) {
+                $batchDateStr = $baseMonth . '-' . str_pad((string) ((int) $rawDate), 2, '0', STR_PAD_LEFT);
+            } elseif ($rawDate !== '') {
+                $parsed = $this->parseDateString($rawDate);
+                $batchDateStr = $parsed ? $parsed->toDateString() : null;
+            } else {
+                $batchDateStr = $baseMonth . '-01';
+            }
+
+            if (!$batchDateStr) {
+                if (count($issues) < 25) {
+                    $issues[] = "Baris #" . ($idx + 2) . ": Tanggal kirim tidak terbaca ({$rawDate}).";
+                }
+                continue;
+            }
+
+            if (!isset($knownPhones[$norm['number']])) {
+                $unknownCount++;
+            }
+
+            $rawSt = $cStatus >= 0 ? strtoupper(trim((string) ($r[$cStatus] ?? 'PENDING'))) : 'PENDING';
+            $statusVal = in_array($rawSt, ['PENDING', 'DELIVERED', 'READ', 'FAILED'], true) ? $rawSt : 'PENDING';
+
+            $prepared[] = [
+                'no_hp'       => $norm['number'],
+                'tab'         => $tab,
+                'batch_date'  => $batchDateStr,
+                'status'      => $statusVal,
+                'catatan_crm' => $note,
+                'known'       => isset($knownPhones[$norm['number']]),
+            ];
+        }
+
+        return [
+            'status'        => 'PREVIEW',
+            'tab'           => $tab,
+            'default_month' => $baseMonth,
+            'total_file'    => count($rows),
+            'valid_count'   => count($prepared),
+            'unknown_count' => $unknownCount,
+            'issue_count'   => count($issues),
+            'issues'        => $issues,
+            'sample_rows'   => array_slice($prepared, 0, 10),
+            'rows'          => $prepared,
+        ];
+    }
+
+    /**
+     * Poin 10 Langkah 2: Simpan catatan CRM Payday ke harpa_daftar_kirim_tracker.
+     */
+    public function commitCrmNotesImport(array $preparedRows, int $userId): int
+    {
+        if (empty($preparedRows) || !Schema::hasTable('harpa_daftar_kirim_tracker')) {
+            return 0;
+        }
+
+        $nowStr = now('Asia/Makassar')->toDateTimeString();
+        $saved = 0;
+
+        DB::beginTransaction();
+        try {
+            foreach ($preparedRows as $row) {
+                DB::table('harpa_daftar_kirim_tracker')->updateOrInsert(
+                    [
+                        'no_hp'      => $row['no_hp'],
+                        'tab'        => $row['tab'],
+                        'batch_date' => $row['batch_date'],
+                    ],
+                    [
+                        'status'      => $row['status'] ?? 'PENDING',
+                        'catatan_crm' => $row['catatan_crm'],
+                        'updated_by'  => $userId,
+                        'updated_at'  => $nowStr,
+                        'created_at'  => $nowStr,
+                    ]
+                );
+                $saved++;
+            }
+            DB::commit();
+            return $saved;
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
     }
 }
 

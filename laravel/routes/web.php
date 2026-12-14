@@ -271,10 +271,13 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::middleware('menu:harpa')->prefix('admin/harpa')->name('admin.harpa.')->group(function () {
         Route::get('/papan-kerja', [HarpaDataController::class, 'papanKerja'])->name('papan_kerja');
         Route::post('/papan-kerja/approve', [HarpaDataController::class, 'papanKerjaApprove'])->name('papan_kerja.approve');
+        Route::post('/papan-kerja/import-master', [HarpaDataController::class, 'importMasterOrAlias'])->name('master_import');
         Route::get('/import-donasi', [HarpaDataController::class, 'importDonationsForm'])->name('import_donasi');
         Route::post('/import-donasi', [HarpaDataController::class, 'importDonationsSubmit'])->name('import_donasi.submit');
         Route::post('/import-donasi/prepare', [HarpaDataController::class, 'importDonationsPrepare'])->name('import_donasi.prepare');
         Route::post('/import-donasi/chunk', [HarpaDataController::class, 'importDonationsChunk'])->name('import_donasi.chunk');
+        Route::post('/import-donasi/cancel', [HarpaDataController::class, 'importDonationsCancel'])->name('import_donasi.cancel');
+        Route::post('/import-donasi/to-papan-kerja', [HarpaDataController::class, 'importDonationsToPapanKerja'])->name('import_donasi.to_papan_kerja');
         Route::post('/import-donasi/manual', [HarpaDataController::class, 'storeManualDonation'])->name('import_donasi.manual');
         Route::match(['get', 'post', 'delete'], '/transactions/{donasiId}/delete', [HarpaDataController::class, 'deleteTransaction'])->name('transaction.delete');
         Route::get('/blast', [HarpaDataController::class, 'blastHistory'])->name('blast_history');
@@ -297,6 +300,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::get('/workbook/{workbook}', [HarpaDataController::class, 'exportWorkbook'])->name('workbook.export');
         Route::get('/daftar-kirim', [HarpaDataController::class, 'daftarKirim'])->name('daftar_kirim');
         Route::post('/daftar-kirim/update-status', [HarpaDataController::class, 'updateDaftarKirimStatus'])->name('daftar_kirim.update_status');
+        Route::post('/daftar-kirim/import-crm-notes', [HarpaDataController::class, 'importCrmNotes'])->name('daftar_kirim.import_crm_notes');
         Route::get('/daftar-kirim/export/{type}', [HarpaDataController::class, 'exportDaftarKirim'])->name('daftar_kirim.export');
         Route::get('/laporan', [HarpaDataController::class, 'laporanAnalitik'])->name('laporan');
         Route::post('/laporan/update-nomor-baru', [HarpaDataController::class, 'updateNomorBaru'])->name('laporan.update_nomor_baru');
@@ -304,6 +308,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/laporan/sync', [HarpaDataController::class, 'syncWebDonations'])->name('laporan.sync');
         Route::get('/settings', [HarpaDataController::class, 'settings'])->name('settings');
         Route::post('/settings', [HarpaDataController::class, 'updateSettings'])->name('settings.update');
+        Route::post('/settings/purge-test-data', [HarpaDataController::class, 'purgeSampleTestData'])->name('settings.purge_test_data');
     });
 
     // Pengaturan Web & Konten Publik (Super Admin & Staff Media)

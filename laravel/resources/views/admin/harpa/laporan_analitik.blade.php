@@ -614,7 +614,14 @@
                                 <span class="text-2xl font-black font-montserrat text-[#063f5c] mt-1 block">
                                     Rp {{ number_format($trackingJumat['grand_total'] ?? 0, 0, ',', '.') }}
                                 </span>
-                                <span class="text-xs text-slate-500 mt-1 block">Dari akumulasi 5 pekan Jumat bulan ini</span>
+                                <div class="flex flex-wrap items-center gap-2 mt-1.5 text-[11px] font-bold">
+                                    <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                        Blast (Everpro): Rp {{ number_format($trackingJumat['grand_total_everpro'] ?? 0, 0, ',', '.') }}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                        Organik: Rp {{ number_format($trackingJumat['grand_total_organik'] ?? 0, 0, ',', '.') }}
+                                    </span>
+                                </div>
                             </div>
 
                             <div class="bg-white border border-amber-200 rounded-2xl p-5 shadow-sm">
@@ -691,6 +698,8 @@
                                             <th class="py-3 px-3">J4 (Pekan 4)</th>
                                             <th class="py-3 px-3">J5 (Pekan 5)</th>
                                             <th class="py-3 px-3 bg-slate-100 text-slate-800">Total Bulan</th>
+                                            <th class="py-3 px-3 text-emerald-800">Blast (Everpro)</th>
+                                            <th class="py-3 px-3 text-slate-700">Organik</th>
                                             <th class="py-3 px-3 text-center">Blast WA</th>
                                             <th class="py-3 px-3 text-center">Status Blast</th>
                                         </tr>
@@ -719,6 +728,12 @@
                                                 </td>
                                                 <td class="py-3 px-3 bg-slate-50 font-bold text-emerald-700">
                                                     Rp {{ number_format($item['total_bulan'], 0, ',', '.') }}
+                                                </td>
+                                                <td class="py-3 px-3 font-bold text-emerald-800">
+                                                    {{ ($item['everpro_total'] ?? 0) > 0 ? 'Rp ' . number_format($item['everpro_total'], 0, ',', '.') : '-' }}
+                                                </td>
+                                                <td class="py-3 px-3 font-bold text-slate-700">
+                                                    {{ ($item['organik_total'] ?? 0) > 0 ? 'Rp ' . number_format($item['organik_total'], 0, ',', '.') : '-' }}
                                                 </td>
                                                 <td class="py-3 px-3 text-center font-sans text-slate-700">
                                                     @if($item['jml_blast'] > 0)
@@ -752,6 +767,12 @@
                                             <td class="py-3 px-3">{{ number_format($trackingJumat['jumat_totals'][5], 0, ',', '.') }}</td>
                                             <td class="py-3 px-3 bg-slate-200 text-emerald-800 font-black text-right">
                                                 Rp {{ number_format($trackingJumat['grand_total'], 0, ',', '.') }}
+                                            </td>
+                                            <td class="py-3 px-3 bg-emerald-50 text-emerald-900 font-black text-right">
+                                                Rp {{ number_format($trackingJumat['grand_total_everpro'] ?? 0, 0, ',', '.') }}
+                                            </td>
+                                            <td class="py-3 px-3 bg-slate-100 text-slate-800 font-black text-right">
+                                                Rp {{ number_format($trackingJumat['grand_total_organik'] ?? 0, 0, ',', '.') }}
                                             </td>
                                             <td colspan="2"></td>
                                         </tr>

@@ -3574,9 +3574,25 @@ class AdminController extends Controller
 
     // Transaction Management Modules
 
+    private function realDonorsBaseQuery()
+    {
+        static $hasDonorIdCol = null;
+        if ($hasDonorIdCol === null) {
+            $hasDonorIdCol = \Illuminate\Support\Facades\Schema::hasColumn('users', 'donor_id');
+        }
+
+        $query = User::where('role', 'user');
+        if ($hasDonorIdCol) {
+            $query->where(function ($q) {
+                $q->whereNull('donor_id')->orWhereNotIn('donor_id', ['TANPA-NOMOR', 'DNR-ERR']);
+            });
+        }
+        return $query;
+    }
+
     private function buildDonorsQuery(Request $request, bool $withRelations = true)
     {
-        $query = User::where('role', 'user');
+        $query = $this->realDonorsBaseQuery();
         if ($withRelations) {
             $query->with([
                 'office',
@@ -3794,7 +3810,9 @@ class AdminController extends Controller
         $query = $this->buildDonorsQuery($request);
 
         $donors = $query->latest()->paginate(10)->withQueryString();
-        $totalDonorsCount = User::where('role', 'user')->count();
+        $totalDonorsCount = $this->realDonorsBaseQuery()->count();
+        $thAktifFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_aktif_min_freq', 1);
+        $thLoyalFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_loyal_min_freq', 3);
         $offices = Office::orderBy('name')->get();
         $donorChannels = DonorChannel::orderBy('name')->get();
         $prospectMedia = ProspectMedia::orderBy('name')->get();
@@ -3818,6 +3836,8 @@ class AdminController extends Controller
             'paymentVias' => $paymentVias,
             'programGroups' => $programGroups,
             'prospectResponses' => $prospectResponses,
+            'thAktifFreq' => $thAktifFreq,
+            'thLoyalFreq' => $thLoyalFreq,
             'active' => 'donors_list',
         ]);
     }
@@ -4067,6 +4087,8 @@ class AdminController extends Controller
 
         $donors = $this->buildDonorsQuery($request)->latest()->get();
         $donorBadges = DonorBadge::activeOrdered();
+        $thAktifFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_aktif_min_freq', 1);
+        $thLoyalFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_loyal_min_freq', 3);
 
         $filename = 'Data_Donatur_' . date('Y-m-d_H-i') . '.csv';
 
@@ -4078,7 +4100,7 @@ class AdminController extends Controller
             'Expires'             => '0',
         ];
 
-        $callback = function () use ($donors, $donorBadges) {
+        $callback = function () use ($donors, $donorBadges, $thAktifFreq, $thLoyalFreq) {
             $file = fopen('php://output', 'w');
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
@@ -4092,6 +4114,8 @@ class AdminController extends Controller
                 $sumAmount = (float) ($row->donations_sum_amount ?? 0);
                 $successCnt = (int) ($row->success_donations_count ?? $row->donations_count ?? 0);
                 $resolvedBadge = DonorBadge::resolveForStats($sumAmount, $successCnt, $donorBadges);
+                $donorCategory = $successCnt >= $thLoyalFreq ? 'LOYAL' : ($successCnt >= $thAktifFreq ? 'AKTIF' : 'BARU');
+                $donorProfile = $successCnt >= $thAktifFreq ? 'Aktif' : 'Baru';
 
                 fputcsv($file, [
                     $index + 1,
@@ -4102,10 +4126,10 @@ class AdminController extends Controller
                     $row->email ?: '-',
                     $row->office ? $row->office->name : 'Kantor Pusat',
                     $row->segment ?: 'Donatur Umum',
-                    'Profil Umum',
+                    $donorProfile,
                     $row->rfm_alltime ?: 'Recent Donors',
                     $row->rfm_alltime ?: 'Recent Donors',
-                    $successCnt > 0 ? 'AKTIF' : 'PASIF',
+                    $donorCategory,
                     $resolvedBadge ? $resolvedBadge->name : '-',
                     $row->donations_count ?? 0,
                     $row->donations_sum_amount ?? 0,
@@ -6246,17 +6270,20 @@ class AdminController extends Controller
 
     public function donorsDashboard(Request $request)
     {
-        $totalDonorsAll       = User::where('role', 'user')->count();
-        $maleDonors           = User::where('role', 'user')->where('gender', 'L')->count();
-        $femaleDonors         = User::where('role', 'user')->where('gender', 'P')->count();
-        $unknownGenderDonors  = User::where('role', 'user')->where(function($q) {
+        $totalDonorsAll       = $this->realDonorsBaseQuery()->count();
+        $maleDonors           = $this->realDonorsBaseQuery()->where('gender', 'L')->count();
+        $femaleDonors         = $this->realDonorsBaseQuery()->where('gender', 'P')->count();
+        $unknownGenderDonors  = $this->realDonorsBaseQuery()->where(function($q) {
             $q->whereNull('gender')->orWhereNotIn('gender', ['L', 'P']);
         })->count();
 
+        $thAktifFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_aktif_min_freq', 1);
+        $thLoyalFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_loyal_min_freq', 3);
+
         $offices    = Office::orderBy('name')->get();
         $segments   = ['Digital/Web', 'Retail WA', 'Cash', 'Sekolah', 'Perusahaan', 'Community'];
-        $profiles   = ['Baru', 'Lama', 'Pasif'];
-        $categories = ['PASIF', 'AKTIF', 'LOYAL'];
+        $profiles   = ['Baru', 'Aktif', 'Lama'];
+        $categories = ['BARU', 'AKTIF', 'LOYAL'];
         $donorBadges = DonorBadge::activeOrdered();
         $badges     = $donorBadges->pluck('name')->values()->all();
 
@@ -6367,7 +6394,7 @@ class AdminController extends Controller
         }
 
         // Top 20 Donatur Base On Kontribusi Donasi (All Time Donation)
-        $topDonorsQuery = User::where('role', 'user')
+        $topDonorsQuery = $this->realDonorsBaseQuery()
             ->withCount(['donations as success_donations_count' => function ($q) {
                 $q->where('payment_status', 'Success');
             }])
@@ -6399,7 +6426,7 @@ class AdminController extends Controller
                 'id_donatur'    => $d->donor_id ?: ('DNR-' . str_pad($d->id, 5, '0', STR_PAD_LEFT)),
                 'office'        => $d->office ? $d->office->name : 'Kantor Pusat',
                 'segment'       => $d->segment ?: 'Digital/Web',
-                'category'      => $amt > 10000000 ? 'LOYAL' : ($amt > 1000000 ? 'AKTIF' : 'PASIF'),
+                'category'      => $cnt >= $thLoyalFreq ? 'LOYAL' : ($cnt >= $thAktifFreq ? 'AKTIF' : 'BARU'),
                 'badge'         => $resolvedBadge ? $resolvedBadge->name : '-',
                 'badge_icon'    => $resolvedBadge?->icon ?? 'fa-solid fa-medal',
                 'badge_classes' => $resolvedBadge?->pillClasses() ?? 'bg-slate-100 text-slate-700 border-slate-200',
@@ -6775,6 +6802,7 @@ class AdminController extends Controller
         $thChampDays = (int) \App\Models\Harpa\HarpaSetting::get('threshold_days_champion_vs_at_risk', 90);
         $thFreshDays = (int) \App\Models\Harpa\HarpaSetting::get('threshold_days_fresh', 30);
         $thPotentialDays = (int) \App\Models\Harpa\HarpaSetting::get('threshold_days_potential_vs_dormant', 180);
+        $thAktifFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_aktif_min_freq', 1);
         $thLoyalFreq = (int) \App\Models\Harpa\HarpaSetting::get('threshold_loyal_min_freq', 3);
         $windowMonths = (int) \App\Models\Harpa\HarpaSetting::get('window_rfm_months', 12);
         $refMonthRaw = trim((string) \App\Models\Harpa\HarpaSetting::get('rfm_reference_month', ''));
@@ -6946,11 +6974,19 @@ class AdminController extends Controller
         $topDonorsByContribution = [];
         foreach ($topDonorsRaw as $td) {
             $amt = (float)$td->donations->sum('amount');
+            $tdCount = (int) $td->donations->count();
+            $tdLast = $td->donations->sortByDesc(fn ($d) => $d->donation_date ?: $d->created_at)->first();
+            $tdDays = $tdLast
+                ? (int) max(0, \Carbon\Carbon::parse($tdLast->donation_date ?: $tdLast->created_at)->startOfDay()->diffInDays($now->copy()->startOfDay(), false))
+                : 9999;
+            $tdRfm = ($tdCount >= $thChampFreq && $amt >= $thChampAmount && $tdDays <= $thChampDays)
+                ? 'CHAMPION'
+                : (($tdCount >= $thLoyalFreq || ($tdCount >= 2 && $tdDays <= $thChampDays)) ? 'LOYAL' : ($tdCount >= $thAktifFreq ? 'POTENTIAL' : 'DORMANT'));
             $topDonorsByContribution[] = [
                 'name'        => $td->name,
                 'id_donatur'  => $td->donor_id ?: ('DNR-' . str_pad($td->id, 5, '0', STR_PAD_LEFT)),
                 'office'      => $td->office ? $td->office->name : 'Kantor Pusat',
-                'rfm_90'      => $amt > 10000000 ? 'CHAMPION' : ($amt > 1000000 ? 'LOYAL' : 'POTENTIAL'),
+                'rfm_90'      => $tdRfm,
                 'rfm_alltime' => $td->rfm_alltime ?: 'Recent Donors',
                 'pic'         => $td->picProspect ? $td->picProspect->name : 'Digital Marketing',
                 'trx'         => $td->donations->count(),

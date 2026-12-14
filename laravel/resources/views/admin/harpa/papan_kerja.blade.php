@@ -431,6 +431,176 @@
             </div>
         @endif
 
+        <!-- IMPOR MASSAL MASTER PROGRAM, CAMPAIGN & ALIAS (Poin 8) -->
+        <div id="masterImportCard" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-6 border-b border-slate-100 bg-slate-50/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-base font-black text-slate-900 flex items-center gap-2 uppercase tracking-wider">
+                        <i class="fa-solid fa-file-import text-[#063f5c]" aria-hidden="true"></i>
+                        Impor Massal Master Program (PRG), Campaign (CMP) &amp; Daftar Alias
+                    </h2>
+                    <p class="text-xs text-slate-600 mt-1">Unggah file CSV atau Excel untuk memperbarui Master Program, Master Campaign, atau pemetaan Alias secara serentak lewat pratinjau 2 langkah.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <a href="{{ route('admin.harpa.template.download', 'master_program') }}" class="px-3 py-2 min-h-[44px] rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:border-[#063f5c] hover:text-[#063f5c] transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-download text-emerald-700" aria-hidden="true"></i> Template PRG
+                    </a>
+                    <a href="{{ route('admin.harpa.template.download', 'master_campaign') }}" class="px-3 py-2 min-h-[44px] rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:border-[#063f5c] hover:text-[#063f5c] transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-download text-emerald-700" aria-hidden="true"></i> Template CMP
+                    </a>
+                    <a href="{{ route('admin.harpa.template.download', 'ref_campaign_alias') }}" class="px-3 py-2 min-h-[44px] rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:border-[#063f5c] hover:text-[#063f5c] transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-download text-emerald-700" aria-hidden="true"></i> Template Alias
+                    </a>
+                </div>
+            </div>
+
+            <div class="p-6 space-y-5">
+                @if(!empty($masterPreview))
+                    <div id="masterPreview" class="rounded-2xl border-2 border-[#063f5c] bg-slate-50 p-5 space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#063f5c] text-white text-[11px] font-black uppercase tracking-wider">
+                                    Pratinjau Langkah 1 dari 2
+                                </span>
+                                <h3 class="text-sm font-black text-slate-900 mt-1.5">
+                                    File: {{ $masterPreview['file_name'] ?? 'Dokumen' }}
+                                    ({{ match($masterPreview['type'] ?? '') {
+                                        'master_program'     => 'Master Program (PRG)',
+                                        'master_campaign'    => 'Master Campaign (CMP)',
+                                        'ref_campaign_alias' => 'Daftar Alias Campaign',
+                                        default              => $masterPreview['type'] ?? '-',
+                                    } }})
+                                </h3>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+                                <span class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-800">Total File: {{ number_format($masterPreview['total_file'] ?? 0) }}</span>
+                                <span class="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900">Siap Simpan: {{ number_format($masterPreview['valid_count'] ?? 0) }} (Baru: {{ number_format($masterPreview['insert_count'] ?? 0) }}, Perbarui: {{ number_format($masterPreview['update_count'] ?? 0) }})</span>
+                                @if(($masterPreview['issue_count'] ?? 0) > 0)
+                                    <span class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900">Peringatan: {{ number_format($masterPreview['issue_count']) }}</span>
+                                @endif
+                            </div>
+                        </div>
+
+                        @if(!empty($masterPreview['issues']))
+                            <div class="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 space-y-1 max-h-36 overflow-y-auto">
+                                <div class="font-black uppercase tracking-wider">Baris Tidak Terpetakan / Dilewati:</div>
+                                <ul class="list-disc pl-5 space-y-0.5">
+                                    @foreach($masterPreview['issues'] as $iss)
+                                        <li>{{ $iss }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+
+                        @if(!empty($masterPreview['sample_rows']))
+                            <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-slate-100 text-[11px] font-black uppercase text-slate-700 border-b border-slate-200">
+                                        @if(($masterPreview['type'] ?? '') === 'master_program')
+                                            <tr>
+                                                <th class="py-2.5 px-3">Aksi</th>
+                                                <th class="py-2.5 px-3">Kode PRG</th>
+                                                <th class="py-2.5 px-3">Nama Program</th>
+                                                <th class="py-2.5 px-3">Jenis Bantuan</th>
+                                                <th class="py-2.5 px-3">Wilayah</th>
+                                                <th class="py-2.5 px-3">Status</th>
+                                            </tr>
+                                        @elseif(($masterPreview['type'] ?? '') === 'master_campaign')
+                                            <tr>
+                                                <th class="py-2.5 px-3">Aksi</th>
+                                                <th class="py-2.5 px-3">Nama Campaign</th>
+                                                <th class="py-2.5 px-3">Program</th>
+                                                <th class="py-2.5 px-3">Kategori</th>
+                                                <th class="py-2.5 px-3 text-right">Target Dana</th>
+                                                <th class="py-2.5 px-3">Status</th>
+                                            </tr>
+                                        @else
+                                            <tr>
+                                                <th class="py-2.5 px-3">Teks Asli (Ekspor)</th>
+                                                <th class="py-2.5 px-3">ID Campaign Target</th>
+                                                <th class="py-2.5 px-3">Nama Campaign Standar</th>
+                                                <th class="py-2.5 px-3">Catatan</th>
+                                            </tr>
+                                        @endif
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach($masterPreview['sample_rows'] as $sr)
+                                            <tr>
+                                                @if(($masterPreview['type'] ?? '') === 'master_program')
+                                                    <td class="py-2 px-3 font-bold">{{ !empty($sr['matched_id']) ? 'Perbarui' : 'Baru' }}</td>
+                                                    <td class="py-2 px-3 font-mono">{{ $sr['code'] ?: '-' }}</td>
+                                                    <td class="py-2 px-3 font-bold text-slate-900">{{ $sr['name'] }}</td>
+                                                    <td class="py-2 px-3">{{ $sr['jenis_bantuan'] ?: '-' }}</td>
+                                                    <td class="py-2 px-3">{{ $sr['wilayah'] ?: '-' }}</td>
+                                                    <td class="py-2 px-3">{{ $sr['status'] }}</td>
+                                                @elseif(($masterPreview['type'] ?? '') === 'master_campaign')
+                                                    <td class="py-2 px-3 font-bold">{{ !empty($sr['matched_id']) ? 'Perbarui' : 'Baru' }}</td>
+                                                    <td class="py-2 px-3 font-bold text-slate-900">{{ $sr['title'] }}</td>
+                                                    <td class="py-2 px-3 font-mono">{{ $sr['program_ref'] ?: '-' }}</td>
+                                                    <td class="py-2 px-3">{{ $sr['category'] }}</td>
+                                                    <td class="py-2 px-3 text-right font-mono">Rp {{ number_format($sr['target_amount'] ?? 0, 0, ',', '.') }}</td>
+                                                    <td class="py-2 px-3">{{ $sr['status'] }}</td>
+                                                @else
+                                                    <td class="py-2 px-3 font-bold text-slate-900">{{ $sr['teks_asli'] }}</td>
+                                                    <td class="py-2 px-3 font-mono">#{{ $sr['campaign_id'] }}</td>
+                                                    <td class="py-2 px-3">{{ $sr['nama_campaign_standar'] }}</td>
+                                                    <td class="py-2 px-3 text-slate-600">{{ $sr['catatan'] }}</td>
+                                                @endif
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+
+                        <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
+                            <form action="{{ route('admin.harpa.master_import') }}" method="POST">
+                                @csrf
+                                <input type="hidden" name="action" value="cancel">
+                                <button type="submit" class="px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:bg-slate-100 cursor-pointer">
+                                    Batalkan Pratinjau
+                                </button>
+                            </form>
+                            @if(($masterPreview['valid_count'] ?? 0) > 0)
+                                <form action="{{ route('admin.harpa.master_import') }}" method="POST">
+                                    @csrf
+                                    <input type="hidden" name="action" value="confirm">
+                                    <input type="hidden" name="token" value="{{ $masterPreview['token'] }}">
+                                    <input type="hidden" name="type" value="{{ $masterPreview['type'] }}">
+                                    <button type="submit" class="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#063f5c] hover:bg-[#052f45] text-white text-xs font-black uppercase tracking-wider cursor-pointer shadow-sm">
+                                        Konfirmasi &amp; Simpan ({{ number_format($masterPreview['valid_count']) }} Baris)
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
+                    </div>
+                @endif
+
+                <form action="{{ route('admin.harpa.master_import') }}" method="POST" enctype="multipart/form-data" class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                    @csrf
+                    <input type="hidden" name="action" value="preview">
+                    <div class="md:col-span-4 space-y-1.5">
+                        <label for="master_import_type" class="block text-xs font-bold text-slate-800">Jenis Data Master</label>
+                        <select id="master_import_type" name="master_type" class="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#063f5c] focus:ring-1 focus:ring-[#063f5c]">
+                            <option value="master_program">Master Program (PRG)</option>
+                            <option value="master_campaign">Master Campaign (CMP)</option>
+                            <option value="ref_campaign_alias" selected>Daftar Alias Campaign (ref_campaign_alias)</option>
+                        </select>
+                    </div>
+                    <div class="md:col-span-5 space-y-1.5">
+                        <label for="master_import_file" class="block text-xs font-bold text-slate-800">File CSV / XLSX / XLS (Maks 15 MB)</label>
+                        <input id="master_import_file" type="file" name="file" accept=".csv,.txt,.xlsx,.xls" required class="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-800">
+                    </div>
+                    <div class="md:col-span-3">
+                        <button type="submit" class="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#f7ad1a] hover:bg-[#e09c10] text-slate-950 font-black text-xs uppercase tracking-wider transition-colors cursor-pointer inline-flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                            Periksa File (Pratinjau)
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <!-- TABEL KONTROL UNGGAH PER BULAN & SUMBER (Poin 8) -->
         @if(!empty($uploadControlMonths))
             <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-4">
