@@ -886,13 +886,13 @@ class MarketingController extends Controller
 
             fputcsv($handle, [
                 date('Y-m-d'), 'Gus', '25-34', 'female', 'Adik Aiyla', 'ADIK AIYLA',
-                'BROAD', 'Aiyla', '1340 Adspro - Amal Bakti Dunia Islam (ABADI)',
+                'BROAD', 'Aiyla', '1340 Adspro - Harapan Palestina (HARPA)',
                 '89383.00', '251942.00', '4172', '4589', '99.00', '92.00', '3.00', '3.00'
             ]);
 
             fputcsv($handle, [
                 date('Y-m-d'), 'Gus', '18-24', 'female', 'Kek Dermawan', 'lansia - kek dermawan',
-                'broad 25-65+', 'lansia', '1340 Adspro - Amal Bakti Dunia Islam (ABADI)',
+                'broad 25-65+', 'lansia', '1340 Adspro - Harapan Palestina (HARPA)',
                 '1692.00', '0.00', '107', '107', '0.00', '0.00', '0.00', '0.00'
             ]);
 

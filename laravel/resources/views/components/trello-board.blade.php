@@ -106,24 +106,40 @@
             </div>
 
             @if($workers->count() > 0)
+            @php
+                $roleFilterOptions = $workers->mapWithKeys(fn($w) => [$w->role => $w->role_label])->filter();
+            @endphp
+            <!-- Role Filter -->
+            <div class="flex items-center gap-2">
+                <label for="trello_filter_role" class="text-xs font-bold text-slate-600 uppercase tracking-wider hidden sm:inline shrink-0">Role:</label>
+                <select id="trello_filter_role" x-model="selectedRole"
+                        @change="filterCards()"
+                        class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs font-bold text-slate-700 focus:border-primary-500 cursor-pointer">
+                    <option value="">Semua Role</option>
+                    @foreach($roleFilterOptions as $rKey => $rLabel)
+                        <option value="{{ $rKey }}">{{ $rLabel }}</option>
+                    @endforeach
+                </select>
+            </div>
+
             <!-- Assignee Filter -->
             <div class="flex items-center gap-2">
                 <label for="trello_filter_assignee" class="text-xs font-bold text-slate-600 uppercase tracking-wider hidden sm:inline shrink-0">Pegawai:</label>
                 <select id="trello_filter_assignee" x-model="selectedAssignee" 
                         @change="filterCards()" 
-                        class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs font-bold text-slate-700 focus:border-primary-500">
+                        class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 min-h-[44px] text-xs font-bold text-slate-700 focus:border-primary-500 cursor-pointer">
                     <option value="">Semua Pegawai</option>
                     @foreach($workers as $w)
-                        <option value="{{ $w->id }}">{{ $w->name }}</option>
+                        <option value="{{ $w->id }}">{{ $w->name }} ({{ $w->role_label }})</option>
                     @endforeach
                 </select>
             </div>
             @endif
 
-            <button type="button" x-show="searchQuery || selectedAssignee" 
+            <button type="button" x-show="searchQuery || selectedAssignee || selectedRole" 
                     @click="resetFilters()" 
                     style="display: none;"
-                    class="min-h-[44px] text-xs font-bold text-rose-700 hover:text-rose-800 underline px-2">
+                    class="min-h-[44px] text-xs font-bold text-rose-700 hover:text-rose-800 underline px-2 cursor-pointer">
                 Reset Filter
             </button>
         </div>
@@ -341,7 +357,9 @@
                     </thead>
                     <tbody class="divide-y divide-slate-100 font-semibold">
                         @forelse(($paginatedTodos ?? $todos) as $t)
-                        <tr class="hover:bg-slate-50 transition-colors">
+                        <tr class="trello-table-row hover:bg-slate-50 transition-colors"
+                            data-assignee-id="{{ $t->user_id }}"
+                            data-role="{{ $t->user?->role ?? '' }}">
                             <td class="py-3 px-4">
                                 <span class="font-bold text-slate-900">{{ $t->task }}</span>
                                 @if($t->description)
@@ -790,6 +808,7 @@ function trelloBoardData() {
         })(),
         searchQuery: '',
         selectedAssignee: '',
+        selectedRole: '',
         toast: {
             show: false,
             message: '',
@@ -1053,24 +1072,24 @@ function trelloBoardData() {
         filterCards() {
             const q = this.searchQuery.toLowerCase().trim();
             const assignee = this.selectedAssignee;
-            const cards = document.querySelectorAll('.trello-card');
-
-            cards.forEach(card => {
-                const text = card.textContent.toLowerCase();
-                const cardAssignee = card.getAttribute('data-assignee-id');
+            const role = this.selectedRole;
+            const matchElement = (el) => {
+                const text = el.textContent.toLowerCase();
+                const elAssignee = el.getAttribute('data-assignee-id');
+                const elRole = el.getAttribute('data-role') || '';
                 const matchesSearch = !q || text.includes(q);
-                const matchesAssignee = !assignee || cardAssignee === assignee;
+                const matchesAssignee = !assignee || elAssignee === assignee;
+                const matchesRole = !role || elRole === role;
+                el.style.display = (matchesSearch && matchesAssignee && matchesRole) ? '' : 'none';
+            };
 
-                if (matchesSearch && matchesAssignee) {
-                    card.style.display = '';
-                } else {
-                    card.style.display = 'none';
-                }
-            });
+            document.querySelectorAll('.trello-card').forEach(matchElement);
+            document.querySelectorAll('.trello-table-row').forEach(matchElement);
         },
         resetFilters() {
             this.searchQuery = '';
             this.selectedAssignee = '';
+            this.selectedRole = '';
             this.filterCards();
         },
         updateCounts() {

@@ -2096,7 +2096,7 @@ class AdminController extends Controller
         $archivedTodos = $archivedQuery->latest()->paginate(15, ['*'], 'archive_page')->withQueryString();
         $archivedCount = \App\Models\TodoList::where('status', 'archived')->count();
 
-        $workers = User::whereIn('role', ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'field_worker', 'marketing'])
+        $workers = User::whereIn('role', ['admin', 'operator', 'finance', 'program_manager', 'crm_staff', 'cs_web', 'data_analyst', 'marketing', 'media', 'field_worker'])
             ->orderBy('name')
             ->get();
         $myTodos = \App\Models\TodoList::where('user_id', auth()->id())->latest()->get();
@@ -2392,7 +2392,10 @@ class AdminController extends Controller
         $staffRoles = [
             'field_worker',
             'marketing',
+            'media',
             'crm_staff',
+            'cs_web',
+            'data_analyst',
             'finance',
             'program_manager',
             'operator',
@@ -2403,7 +2406,10 @@ class AdminController extends Controller
             'all' => 'Semua Divisi',
             'field_worker' => 'Petugas Lapangan',
             'marketing' => 'Staff Marketing',
+            'media' => 'Staff Media & Konten',
             'crm_staff' => 'Staff CRM & WA',
+            'cs_web' => 'CS Web',
+            'data_analyst' => 'Data Analyst',
             'finance' => 'Staff Keuangan',
             'program_manager' => 'Manager Program',
             'operator' => 'Operator Data Entry',
@@ -5260,10 +5266,10 @@ class AdminController extends Controller
                 'dio@example.com',
                 'Sumatera Memanggil: Ribuan Jiwa Bertahan',
                 'Kebencanaan',
-                'BSI an. Amal Bakti Dunia Islam',
+                'BSI an. Yayasan Harpa Indonesia Madani',
                 'Success',
                 date('Y-m-d H:i:s'),
-                'Amal Abadi',
+                'Harapan Palestina',
                 'Gus',
                 'Titip doa keselamatan keluarga',
             ]);
@@ -5276,10 +5282,10 @@ class AdminController extends Controller
                 'hamba.allah@example.com',
                 'Wakaf Al-Quran Pelosok',
                 'Pendidikan',
-                'BRI an. Yayasan Amal Bakti Dunia Islam',
+                'BRI an. Yayasan Harpa Indonesia Madani',
                 'Success',
                 date('Y-m-d H:i:s'),
-                'Amal Abadi',
+                'Harapan Palestina',
                 'Gus',
                 'Semoga berkah',
             ]);

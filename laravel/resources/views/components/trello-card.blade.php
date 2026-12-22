@@ -10,6 +10,7 @@
 
 <div data-id="{{ $todo->id }}" 
      data-assignee-id="{{ $todo->user_id }}"
+     data-role="{{ $todo->user?->role ?? '' }}"
      data-can-move="{{ $canManageCard ? '1' : '0' }}"
      role="button"
      tabindex="0"

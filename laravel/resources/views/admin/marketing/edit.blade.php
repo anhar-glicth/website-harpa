@@ -234,7 +234,7 @@
                                 Nama Akun Iklan
                             </label>
                             <input type="text" name="account_name" value="{{ old('account_name', $ad->account_name) }}" 
-                                   placeholder="Contoh: Adspro - Amal Bakti Dunia Islam"
+                                   placeholder="Contoh: Adspro - Harapan Palestina"
                                    class="w-full text-xs font-bold text-slate-800 rounded-xl border-slate-200 focus:ring-primary-500 focus:border-primary-500 py-3">
                         </div>
 

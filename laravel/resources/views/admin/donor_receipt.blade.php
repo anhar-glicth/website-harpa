@@ -251,7 +251,31 @@
     receiptBank: '{{ addslashes($bankName) }}',
     footerWebsite: localStorage.getItem('receipt_footer_website') || 'indonesiamadani.org',
     footerSocial: localStorage.getItem('receipt_footer_social') || 'Ikuti kami: @indonesiamadani',
+    publicReceiptUrl: @json($lastDonation ? $lastDonation->publicReceiptUrl() : url()->current()),
+    copiedLink: false,
     isDownloading: false,
+
+    async copyReceiptLink() {
+        const url = this.publicReceiptUrl || window.location.href;
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(url);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = url;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            this.copiedLink = true;
+            setTimeout(() => { this.copiedLink = false; }, 2500);
+        } catch (err) {
+            alert('Gagal menyalin tautan otomatis. Silakan salin URL: ' + url);
+        }
+    },
 
     async downloadImage() {
         this.isDownloading = true;
@@ -407,8 +431,12 @@
 
     {{-- Top Action Buttons (Hide on print) --}}
     <div class="no-print mb-6 flex flex-wrap gap-3 items-center justify-center">
-        <button onclick="window.print()" class="bg-[#063f5c] hover:bg-[#04324a] text-white font-extrabold px-6 py-2.5 rounded-xl shadow-lg shadow-sky-200 text-xs flex items-center gap-2 transition-all active:scale-95">
-            <i class="fa-solid fa-print"></i> Cetak Kwitansi
+        <button onclick="window.print()" class="bg-[#063f5c] hover:bg-[#04324a] text-white font-extrabold px-6 py-2.5 min-h-[44px] rounded-xl shadow-lg shadow-sky-200 text-xs flex items-center gap-2 transition-all active:scale-95 cursor-pointer">
+            <i class="fa-solid fa-print" aria-hidden="true"></i> Cetak Kwitansi
+        </button>
+        <button type="button" @click="copyReceiptLink()" class="min-h-[44px] font-extrabold px-5 py-2.5 rounded-xl border text-xs flex items-center gap-2 transition-colors cursor-pointer" :class="copiedLink ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-300 text-[#063f5c] hover:border-[#063f5c]'">
+            <i class="fa-solid" :class="copiedLink ? 'fa-check' : 'fa-link'" aria-hidden="true"></i>
+            <span x-text="copiedLink ? 'Link Kwitansi Disalin' : 'Salin Link Kwitansi'"></span>
         </button>
         <button type="button" @click="downloadImage()" :disabled="isDownloading" class="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-200 text-xs flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50">
             <i class="fa-solid fa-image" x-show="!isDownloading"></i>
@@ -682,7 +710,7 @@
         {{-- 5. LEGAL & DISCLAIMER BOX --}}
         <div class="receipt-disclaimer-box" style="background-color: #fefaf3; border-top: 1px solid rgba(245, 223, 170, 0.7); border-bottom: 1px solid rgba(245, 223, 170, 0.7); padding: 14px 48px; text-align: center; color: #334155; font-size: 11px; line-height: 1.5;">
             <p class="font-bold text-slate-800">
-                Harapan Palestina adalah program kemanusiaan Yayasan Harpa Indonesia Madani — HARPA singkatan dari HARapan PAlestina.
+                Harapan Palestina adalah program kemanusiaan Yayasan Harpa Indonesia Madani (HARPA singkatan dari HARapan PAlestina).
             </p>
             <p class="font-semibold text-slate-700">
                 <span class="text-rose-600 font-black">Disclaimer*</span> Kami tidak menerima donasi dari hasil korupsi, penjualan narkoba, dan penjualan minuman keras.
