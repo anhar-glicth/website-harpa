@@ -573,9 +573,9 @@
                                         @else
                                             <button type="button" 
                                                     @click.stop="alert('Nomor HP/WhatsApp donatur belum tercatat untuk transaksi ini.')" 
-                                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 text-slate-400 border border-slate-200 rounded-lg font-semibold text-xs cursor-not-allowed" 
+                                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 text-slate-600 border border-slate-200 rounded-lg font-semibold text-xs cursor-not-allowed" 
                                                     title="Nomor WhatsApp belum tersedia">
-                                                <i class="fa-brands fa-whatsapp text-sm text-slate-400" aria-hidden="true"></i>
+                                                <i class="fa-brands fa-whatsapp text-sm text-slate-500" aria-hidden="true"></i>
                                                 <span>No WA</span>
                                             </button>
                                         @endif

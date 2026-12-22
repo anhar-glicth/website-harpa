@@ -138,7 +138,7 @@
                                 @if($wp['latest_attendance'])
                                     <span>Absen: <strong class="text-slate-800">{{ $wp['latest_attendance']->created_at->diffForHumans() }}</strong></span>
                                 @else
-                                    <span class="text-slate-400 italic">Belum ada log absen</span>
+                                    <span class="text-slate-600 italic">Belum ada log absen</span>
                                 @endif
                             </div>
                             
@@ -150,7 +150,7 @@
                     </div>
                 @empty
                     <div class="col-span-1 md:col-span-2 py-16 text-center text-slate-600 font-medium bg-white rounded-2xl border border-slate-200 shadow-xs">
-                        <i class="fa-solid fa-users-slash text-slate-400 text-4xl mb-3 block" aria-hidden="true"></i>
+                        <i class="fa-solid fa-users-slash text-slate-500 text-4xl mb-3 block" aria-hidden="true"></i>
                         <p class="font-bold text-slate-800 text-sm">Tidak ada staf yang ditemukan pada filter ini.</p>
                         <p class="text-xs text-slate-600 mt-1">Silakan pilih divisi lain atau klik tombol reset.</p>
                         <div class="mt-4">

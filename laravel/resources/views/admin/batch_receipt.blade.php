@@ -647,7 +647,7 @@
             {{-- 5. LEGAL & DISCLAIMER BOX --}}
             <div class="receipt-disclaimer-box" style="background-color: #fefaf3; border-top: 1px solid rgba(245, 223, 170, 0.7); border-bottom: 1px solid rgba(245, 223, 170, 0.7); padding: 14px 48px; text-align: center; color: #334155; font-size: 11px; line-height: 1.5;">
                 <p class="font-bold text-slate-800">
-                    Harapan Palestina adalah program kemanusiaan Yayasan Harpa Indonesia Madani — HARPA singkatan dari HARapan PAlestina.
+                    Harapan Palestina adalah program kemanusiaan Yayasan Harpa Indonesia Madani (HARPA singkatan dari HARapan PAlestina).
                 </p>
                 <p class="font-semibold text-slate-700">
                     <span class="text-rose-600 font-black">Disclaimer*</span> Kami tidak menerima donasi dari hasil korupsi, penjualan narkoba, dan penjualan minuman keras.

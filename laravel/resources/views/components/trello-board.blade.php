@@ -55,21 +55,21 @@
                         :aria-pressed="currentView === 'kanban'"
                         :class="currentView === 'kanban' ? 'bg-white text-slate-900 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900 font-bold'"
                         class="px-3.5 py-2 min-h-[40px] rounded-lg transition-all inline-flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                    <i class="fa-solid fa-table-columns text-xs" :class="currentView === 'kanban' ? 'text-primary-700' : 'text-slate-400'" aria-hidden="true"></i>
+                    <i class="fa-solid fa-table-columns text-xs" :class="currentView === 'kanban' ? 'text-primary-700' : 'text-slate-500'" aria-hidden="true"></i>
                     <span>Papan Kanban</span>
                 </button>
                 <button type="button" @click="setView('table')" 
                         :aria-pressed="currentView === 'table'"
                         :class="currentView === 'table' ? 'bg-white text-slate-900 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900 font-bold'"
                         class="px-3.5 py-2 min-h-[40px] rounded-lg transition-all inline-flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                    <i class="fa-solid fa-list-check text-xs" :class="currentView === 'table' ? 'text-primary-700' : 'text-slate-400'" aria-hidden="true"></i>
+                    <i class="fa-solid fa-list-check text-xs" :class="currentView === 'table' ? 'text-primary-700' : 'text-slate-500'" aria-hidden="true"></i>
                     <span>Tabel List</span>
                 </button>
                 <button type="button" @click="setView('archive')" 
                         :aria-pressed="currentView === 'archive'"
                         :class="currentView === 'archive' ? 'bg-white text-slate-900 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900 font-bold'"
                         class="px-3.5 py-2 min-h-[40px] rounded-lg transition-all inline-flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                    <i class="fa-solid fa-box-archive text-xs" :class="currentView === 'archive' ? 'text-primary-700' : 'text-slate-400'" aria-hidden="true"></i>
+                    <i class="fa-solid fa-box-archive text-xs" :class="currentView === 'archive' ? 'text-primary-700' : 'text-slate-500'" aria-hidden="true"></i>
                     <span>Arsip ({{ $archivedCount }})</span>
                 </button>
             </div>
@@ -96,13 +96,13 @@
             
             <!-- Real-time Search Box -->
             <div class="relative flex-1 min-w-[200px]">
-                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" aria-hidden="true"></i>
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs" aria-hidden="true"></i>
                 <input type="text" 
                        aria-label="Cari kartu tugas atau nama staf"
                        x-model="searchQuery" 
                        @input="filterCards()" 
                        placeholder="Cari kartu tugas atau nama staf..." 
-                       class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-4 py-2 min-h-[44px] text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-primary-500 focus:bg-white transition-colors">
+                       class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-4 py-2 min-h-[44px] text-xs font-medium text-slate-800 placeholder:text-slate-500 focus:border-primary-500 focus:bg-white transition-colors">
             </div>
 
             @if($workers->count() > 0)
@@ -500,7 +500,7 @@
                         <tr>
                             <td colspan="6" class="text-center py-10 text-slate-500 font-bold">
                                 <div class="flex flex-col items-center justify-center gap-2">
-                                    <i class="fa-solid fa-box-archive text-slate-400 text-3xl"></i>
+                                    <i class="fa-solid fa-box-archive text-slate-500 text-3xl" aria-hidden="true"></i>
                                     <p>Belum ada tugas yang diarsipkan.</p>
                                 </div>
                             </td>

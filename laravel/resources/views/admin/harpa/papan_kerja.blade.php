@@ -277,7 +277,7 @@
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit" class="text-slate-500 hover:text-rose-700 font-medium text-xs px-2 py-1 rounded hover:bg-slate-100 transition-colors" title="Hapus transaksi ini">
-                                                        <i class="fa-solid fa-trash-can mr-1 text-slate-400"></i> Hapus
+                                                        <i class="fa-solid fa-trash-can mr-1 text-slate-500" aria-hidden="true"></i> Hapus
                                                     </button>
                                                 </form>
                                             </td>

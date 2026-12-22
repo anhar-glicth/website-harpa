@@ -189,8 +189,8 @@
     async function tryIpGeolocation() {
         try {
             if (statusEl) {
-                statusEl.innerHTML = `<span class="text-amber-600 flex items-center gap-1.5">
-                    <i class="fa-solid fa-network-wired animate-pulse"></i>
+                statusEl.innerHTML = `<span class="text-amber-800 flex items-center gap-1.5">
+                    <i class="fa-solid fa-network-wired" aria-hidden="true"></i>
                     <span>Mencoba deteksi lokasi via IP Jaringan...</span>
                 </span>`;
             }
@@ -229,8 +229,8 @@
 
     window["runGpsDetection_" + fnSuffix] = function() {
         if (statusEl) {
-            statusEl.innerHTML = `<span class="text-amber-500 flex items-center gap-1.5">
-                <i class="fa-solid fa-location-crosshairs animate-pulse"></i>
+            statusEl.innerHTML = `<span class="text-amber-800 flex items-center gap-1.5">
+                <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i>
                 <span>Mendeteksi lokasi GPS perangkat...</span>
             </span>`;
         }

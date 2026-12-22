@@ -391,7 +391,7 @@
                                                     <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-black uppercase tracking-wider">Tepat Waktu</span>
                                                 @endif
                                             @else
-                                                <span class="text-slate-400 font-bold">-</span>
+                                                <span class="text-slate-600 font-bold">-</span>
                                             @endif
                                         </td>
                                         <td class="py-4 pr-4 whitespace-nowrap text-slate-800 font-mono">{{ $att->formatWita('d M Y, H:i') }} <span class="text-xs font-sans font-bold text-primary-700">WITA</span></td>

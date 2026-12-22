@@ -212,7 +212,7 @@
 
                 @if(empty($mapPoints))
                     <div class="py-12 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-2">
-                        <i class="fa-solid fa-map-pin text-3xl text-slate-400 block" aria-hidden="true"></i>
+                        <i class="fa-solid fa-map-pin text-3xl text-slate-500 block" aria-hidden="true"></i>
                         <p class="text-xs font-bold text-slate-700">Belum ada titik lokasi penyaluran yang dapat dipetakan pada rentang tanggal ini.</p>
                         <p class="text-xs text-slate-600">Isi Kota/Provinsi atau koordinat Latitude &amp; Longitude pada menu Input &amp; List Penyaluran.</p>
                     </div>

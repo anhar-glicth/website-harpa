@@ -356,7 +356,7 @@
          aria-modal="true"
          aria-labelledby="import-modal-title"
          @keydown.escape.window="showImportModal = false"
-         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
         <div @click.outside="showImportModal = false"
              class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-6 shadow-2xl border border-slate-200">
             <div class="flex items-center justify-between pb-4 border-b border-slate-200">

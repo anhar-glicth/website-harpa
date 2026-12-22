@@ -115,7 +115,7 @@
 
                         @if(empty($hitungDonatur))
                             <div class="text-center py-12 text-slate-600">
-                                <i class="fa-regular fa-user text-3xl mb-2 text-slate-400" aria-hidden="true"></i>
+                                <i class="fa-regular fa-user text-3xl mb-2 text-slate-500" aria-hidden="true"></i>
                                 <p class="text-xs font-bold">Belum ada data donatur yang tercatat di sistem.</p>
                             </div>
                         @else
@@ -202,7 +202,7 @@
 
                         @if(empty($kohort))
                             <div class="text-center py-12 text-slate-600">
-                                <i class="fa-regular fa-calendar-xmark text-3xl mb-2 text-slate-400" aria-hidden="true"></i>
+                                <i class="fa-regular fa-calendar-xmark text-3xl mb-2 text-slate-500" aria-hidden="true"></i>
                                 <p class="text-xs font-bold">Data transaksi belum mencukupi untuk membentuk tabel kohort.</p>
                             </div>
                         @else
@@ -234,7 +234,7 @@
                                                                 {{ $pct }}%
                                                             </span>
                                                         @else
-                                                            <span class="text-slate-400">-</span>
+                                                            <span class="text-slate-600">-</span>
                                                         @endif
                                                     </td>
                                                 @endfor
@@ -519,7 +519,7 @@
 
                         @if(empty($trackingBulanan['items']) || (method_exists($trackingBulanan['items'], 'isEmpty') && $trackingBulanan['items']->isEmpty()))
                             <div class="text-center py-12 text-slate-600">
-                                <i class="fa-regular fa-calendar-xmark text-3xl mb-2 text-slate-400" aria-hidden="true"></i>
+                                <i class="fa-regular fa-calendar-xmark text-3xl mb-2 text-slate-500" aria-hidden="true"></i>
                                 <p class="text-xs font-bold text-slate-700">Tidak ada transaksi donasi yang tercatat pada tahun {{ $trackingBulanan['year'] }}.</p>
                             </div>
                         @else
@@ -683,7 +683,7 @@
 
                         @if(empty($trackingJumat['items']))
                             <div class="text-center py-12 text-slate-600">
-                                <i class="fa-regular fa-calendar-xmark text-3xl mb-2 text-slate-400" aria-hidden="true"></i>
+                                <i class="fa-regular fa-calendar-xmark text-3xl mb-2 text-slate-500" aria-hidden="true"></i>
                                 <p class="text-xs font-bold text-slate-700">Tidak ada transaksi donasi yang tercatat pada {{ $namaBulan[$selMonth] ?? '' }} {{ $selYear }}.</p>
                             </div>
                         @else
@@ -740,7 +740,7 @@
                                                         <span class="font-semibold">{{ $item['jml_blast'] }}x</span>
                                                         <span class="text-[10px] text-slate-500 block">({{ $item['jml_read'] }} dibaca)</span>
                                                     @else
-                                                        <span class="text-slate-400">Tidak ada</span>
+                                                        <span class="text-slate-600">Tidak ada</span>
                                                     @endif
                                                 </td>
                                                 <td class="py-3 px-3 text-center font-sans">
@@ -751,7 +751,7 @@
                                                     @elseif($item['status_terakhir'] === 'FAILED')
                                                         <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">FAILED</span>
                                                     @else
-                                                        <span class="text-slate-400">-</span>
+                                                        <span class="text-slate-600">-</span>
                                                     @endif
                                                 </td>
                                             </tr>
@@ -789,15 +789,17 @@
     <!-- MODAL INPUT NOMOR BARU CRM -->
     <div x-show="openModal" 
         x-cloak
+        role="dialog"
+        aria-modal="true"
         @keydown.escape.window="openModal = false"
-        class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 flex items-center justify-center p-4">
         
         <div class="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4" @click.outside="openModal = false">
             <div class="flex items-center justify-between pb-3 border-b border-slate-200">
                 <h3 class="text-sm font-montserrat font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
                     <i class="fa-solid fa-phone text-[#f7ad1a]" aria-hidden="true"></i> Perbarui Nomor Donatur
                 </h3>
-                <button type="button" @click="openModal = false" class="text-slate-400 hover:text-slate-700 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer" aria-label="Tutup Dialog">
+                <button type="button" @click="openModal = false" class="text-slate-600 hover:text-slate-900 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer" aria-label="Tutup Dialog">
                     <i class="fa-solid fa-xmark text-lg" aria-hidden="true"></i>
                 </button>
             </div>

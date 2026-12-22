@@ -82,12 +82,13 @@
                 <form action="{{ route('admin.campaigns') }}" method="GET" class="flex flex-col sm:flex-row flex-wrap items-center gap-3">
                     
                     <div class="relative flex-1 min-w-[200px] w-full">
-                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" aria-hidden="true"></i>
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs" aria-hidden="true"></i>
                         <input type="text" 
                                name="search"
+                               aria-label="Cari judul, kategori, atau deskripsi kampanye"
                                value="{{ request('search') }}"
                                placeholder="Cari judul, kategori, atau deskripsi..." 
-                               class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-4 py-2 min-h-[44px] text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-primary-500 focus:bg-white transition-colors">
+                               class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-4 py-2 min-h-[44px] text-xs font-medium text-slate-800 placeholder:text-slate-500 focus:border-primary-500 focus:bg-white transition-colors">
                     </div>
 
                     <div class="flex items-center gap-2 w-full sm:w-auto">
@@ -164,8 +165,8 @@
                                             @if($c->foto)
                                                 <img src="{{ $c->foto }}" alt="{{ $c->title }}" class="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0">
                                             @else
-                                                <div class="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
-                                                    <i class="fa-regular fa-image text-lg"></i>
+                                                <div class="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+                                                    <i class="fa-regular fa-image text-lg" aria-hidden="true"></i>
                                                 </div>
                                             @endif
                                             <div class="space-y-1 min-w-0">
@@ -176,7 +177,7 @@
                                                     <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                                                         {{ $c->category ?? 'Kemanusiaan' }}
                                                     </span>
-                                                    <span class="text-slate-400 text-[11px] font-mono">#{{ $c->id }}</span>
+                                                    <span class="text-slate-600 text-[11px] font-mono">#{{ $c->id }}</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -230,7 +231,7 @@
                                             {{-- Tombol Lihat di Web --}}
                                             <a href="{{ route('campaigns.show', $c->id) }}" target="_blank" aria-label="Lihat pratinjau halaman kampanye {{ $c->title }}"
                                                class="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-[#063f5c] hover:bg-slate-100 rounded-lg transition-colors inline-flex items-center gap-1" title="Lihat di Web">
-                                                <i class="fa-solid fa-arrow-up-right-from-square text-[11px] text-slate-400"></i>
+                                                <i class="fa-solid fa-arrow-up-right-from-square text-[11px] text-slate-500" aria-hidden="true"></i>
                                                 <span>Lihat</span>
                                             </a>
 
@@ -276,7 +277,7 @@
                                 <tr>
                                     <td colspan="5" class="py-10 text-center text-slate-500 font-bold">
                                         <div class="flex flex-col items-center justify-center gap-2">
-                                            <i class="fa-solid fa-bullhorn text-slate-400 text-3xl"></i>
+                                            <i class="fa-solid fa-bullhorn text-slate-500 text-3xl" aria-hidden="true"></i>
                                             <p>Belum ada data kampanye yang cocok dengan pencarian / filter.</p>
                                         </div>
                                     </td>
